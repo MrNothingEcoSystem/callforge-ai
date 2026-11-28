@@ -54,3 +54,8 @@ in the owner queue and would have conflicted the moment anyone merged it.
   `node_modules/.bin` gates directly). Remaining work ≈ 1 cycle once an IdP is chosen. Assumption:
   D-008 holds. Interim ledger note: the M04/M05 narrative still lives on the #197→#210 stack; this
   branch's copy of the older log is intentionally not back-merged this cycle.
+
+Cycle 238 gates on the remote: CI `verify` PASS on de42fc4 (run 46174158021) and on the docs head
+13a56fe (run 46174290442); remote head matches. Telegram: one digest at 18:10Z (`hermes send`
+returned `sent`) — last digest was cycle 237's 13:07Z, well past the six-hour window, and the
+message carries the two owner decisions.
