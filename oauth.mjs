@@ -4,7 +4,9 @@
  *
  * - Resource endpoints derive tenant context ONLY from a verified access
  *   token. Client-supplied tenant_id is never trusted (M02 critical gate).
- * - Access tokens are HS256-signed JWTs (iss/aud/exp enforced).
+ * - Access tokens are HS256-signed JWTs (iss/aud/exp enforced) or, when an
+ *   external IdP is configured, RS*-signed tokens verified against its JWKS
+ *   (`oidc.mjs`; tenant claim bound, scopes re-derived from the role).
  * - Authorization codes are single-use, short-lived (10 min), and bound to
  *   a PKCE S256 code_challenge.
  * - Codes are held in memory; durable storage is an M03 concern.
@@ -14,6 +16,7 @@
  */
 
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { verifyExternalToken } from './oidc.mjs';
 
 export const ISSUER = 'callforge';
 export const AUDIENCE = 'callforge-api';
@@ -54,7 +57,7 @@ export function generateCodeVerifier() {
   return b64url(randomBytes(32));
 }
 
-function sign(payload) {
+export function sign(payload) {
   const header = b64url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
   const body = b64url(JSON.stringify(payload));
   const sig = b64url(createHmac('sha256', tokenSecret()).update(`${header}.${body}`).digest());
@@ -80,9 +83,24 @@ function verifySignature(token) {
   }
 }
 
+function tokenAlgorithm(token) {
+  const [header] = token.split('.');
+  try {
+    return JSON.parse(Buffer.from(header, 'base64url').toString('utf8'))?.alg ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export function validateAccessToken(token, nowSeconds = Math.floor(Date.now() / 1000)) {
   if (!token || typeof token !== 'string') {
     return { valid: false, error: 'Missing access token' };
+  }
+  // Anything not minted by this server (HS256) goes down the external path, so
+  // an `alg` swap can never reuse the internal HMAC key or skip verification.
+  const algorithm = tokenAlgorithm(token);
+  if (algorithm !== null && algorithm !== 'HS256') {
+    return verifyExternalToken(token, nowSeconds);
   }
   const claims = verifySignature(token);
   if (!claims) {
@@ -100,7 +118,18 @@ export function validateAccessToken(token, nowSeconds = Math.floor(Date.now() / 
   if (!claims.tenant_id) {
     return { valid: false, error: 'Token has no tenant binding' };
   }
-  const scopes = Array.isArray(claims.scope) ? claims.scope : [];
+  // SEC-003 F2: never trust the `scope` claim alone. Re-derive the grant from
+  // the role and intersect, so a token whose claim set drifted from its role
+  // (older issuer, hand-built token) cannot exceed the role's ceiling.
+  const role = claims.role || null;
+  const roleScopes = role ? ROLES[role] : null;
+  if (!role || !roleScopes) {
+    return { valid: false, error: 'Token has unknown role' };
+  }
+  const ceiling = new Set(roleScopes);
+  const scopes = Array.isArray(claims.scope)
+    ? claims.scope.filter(s => ceiling.has(s))
+    : [...roleScopes];
   return {
     valid: true,
     context: {
