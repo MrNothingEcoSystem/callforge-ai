@@ -52,12 +52,12 @@ The authentication/scope check already in front of the route is what keeps it lo
 
 ## Options considered
 
-| Option | Description | Cost | Verdict |
-| --- | --- | --- | --- |
-| A | Keep global, document it, assert the limitation in tests | ~0.2 cycle, no migration | Cheapest; leaves the duplicate-ambiguity and "Dubai Dental Clinic for everyone" defects |
-| B | Nullable `tenant_id` + global fallback: query prefers the tenant's row, falls back to the global row | 1 migration (0013) + 2 read paths + scope tests, ~1 cycle | **Chosen** |
-| C | Hard tenant scoping: every tenant must seed its own fixtures, no fallback | Same migration + seed-per-tenant bootstrap; new tenants get 404 until seeded | More correct long-term, but breaks existing single-fixture demos and every current test setup |
-| D | Full fixture CRUD with tenant-owned rows | 2+ cycles; belongs to a dashboard increment | Deferred, not a scoping decision |
+| Option | Description                                                                                          | Cost                                                                         | Verdict                                                                                       |
+| ------ | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| A      | Keep global, document it, assert the limitation in tests                                             | ~0.2 cycle, no migration                                                     | Cheapest; leaves the duplicate-ambiguity and "Dubai Dental Clinic for everyone" defects       |
+| B      | Nullable `tenant_id` + global fallback: query prefers the tenant's row, falls back to the global row | 1 migration (0013) + 2 read paths + scope tests, ~1 cycle                    | **Chosen**                                                                                    |
+| C      | Hard tenant scoping: every tenant must seed its own fixtures, no fallback                            | Same migration + seed-per-tenant bootstrap; new tenants get 404 until seeded | More correct long-term, but breaks existing single-fixture demos and every current test setup |
+| D      | Full fixture CRUD with tenant-owned rows                                                             | 2+ cycles; belongs to a dashboard increment                                  | Deferred, not a scoping decision                                                              |
 
 ## Decision
 
