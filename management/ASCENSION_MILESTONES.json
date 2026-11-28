@@ -2,7 +2,7 @@
   "program": "CALLFORGE OMEGA \u2014 Project Ascension",
   "directive_version": "1.0",
   "canonical_repository": "MrNothingEcoSystem/callforge-ai",
-  "updated_at": "2026-11-09T07:25:00Z",
+  "updated_at": "2026-11-28T19:05:00Z",
   "milestones": [
     {
       "id": "M00",
@@ -29,7 +29,7 @@
       "blockers": [
         "SEC-001 self-asserted tenant/role at authorize",
         "SEC-002 default token secret fallback",
-        "independent verdict recorded 2026-11-09 cycle 1"
+        "SEC-003 F3 fixture tenant scoping \u2014 DECIDED 2026-11-28 (D-009, option B), implementation queued (1 cycle)"
       ],
       "verdict": "REJECT for production identity; ACCEPTABLE only as simulation baseline",
       "audit": {
@@ -37,6 +37,12 @@
         "tests_local": "70/70",
         "ci": "pass (run 42559869614)",
         "head": "ac0adcba2f87efe95e647bb1eda08ba790f0492a"
+      },
+      "f3_decision": {
+        "date": "2026-11-28",
+        "decision": "D-009 nullable tenant_id with global NULL fallback",
+        "record": "management/SEC003_F3_FIXTURE_SCOPING_DECISION.md",
+        "status": "decided \u2014 not implemented"
       }
     },
     {

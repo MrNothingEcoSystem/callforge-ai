@@ -19,3 +19,10 @@
 - **D-007:** Telegram engineering reports use the established authorized
   channel `telegram:8400775109` only. Delivery is claimed only from actual
   `hermes send` success receipts.
+- **D-009 (2026-11-28):** SEC-003 F3 conversation fixtures get a nullable `tenant_id`
+  with a global (`NULL`) fallback: a tenant row shadows the default for the same
+  language/scenario, no row anywhere is still 404, tenant comes from the token only, and
+  `(language, scenario)` becomes unique per scope. Rejected "leave it global" because the
+  duplicate-row ambiguity is a live integrity bug and the seeds are customer-named.
+  Decided by the dispatcher; owner may switch to hard scoping (no fallback) instead.
+  Rationale and probe: `SEC003_F3_FIXTURE_SCOPING_DECISION.md`. Implementation queued.
