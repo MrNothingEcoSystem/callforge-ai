@@ -31,6 +31,7 @@ byte-identical body, a fixture filed for A is served to B, and duplicate `(langu
 rows resolve arbitrarily because nothing constrains them. No code and no tests touched.
 
 Next engineering: implement D-009 (migration 0013 + both read paths + override/fallback/404 and
-duplicate-rejection tests, ~1 cycle), then M02 is left with only SEC-001 step 2 (owner, 5
+duplicate-rejection tests, ~1 cycle; review F1 — the partial unique index must be in the same
+migration as the column, never a follow-up), then M02 is left with only SEC-001 step 2 (owner, 5
 sign-offs in `SEC001_IDP_DOSSIER.md`). Owner merge chain unchanged: #193 → #194 → #189 → #196 →
 #191 → #192 → #195, then #197 → … → #210; #212 is independent. This docs branch is off `main`.

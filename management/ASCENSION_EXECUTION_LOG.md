@@ -48,7 +48,10 @@ so the cycle produced the decision record instead of code — base `28c9040`, br
   and the route is already authenticated + `read`-scoped.
 - Gates: docs-only, no code and no test changed; whole suite re-run on the branch base anyway —
   13 files, **108/108 pass**, matching `main`. tsc/eslint/prettier untouched (no source diff).
-- Verdict on the record: cycle-run probe, not a delegated auditor — labelled as such. M02 stays
+- Review: ACCEPT at `cc1cd2c`, cycle-run and read-only, not a delegated auditor
+  (`management/SEC003_F3_DECISION_REVIEW_RECORD.md`). All seven code/probe claims re-verified; F1
+  (the partial unique index must land in the same migration as the column) and F2 (no list route)
+  recorded as non-blocking. M02 stays
   `changes_requested`; this closes a decision, it does not accept the milestone.
 - Telegram: none. Cycle-235 approval request was 16:44Z and the 6-hour digest window runs to
   ~22:44Z; a decision record is not an acceptance, blocker or gate failure.
