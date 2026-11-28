@@ -28,3 +28,31 @@
 - M03-1 implemented on draft PR #9 (head `dec034e`, 66/66 tests, CI PASS): versioned migrations, outbox, state machine, webhook inbox, quota/retention hooks, backup/restore. PostgreSQL deferred with documented rationale.
 - Cycle 1's docs branch `docs/ascension-cycle-001` had no PR; its verified content committed to main instead; orphan branch removed.
 - Remaining work estimate: M03-2 (dispatcher loop + counters) ~1 focused session; SEC-001 IdP decision is owner-gated (EXT-004-adjacent), unestimable until decided; M04 register is research-only, parallelizable.
+
+## Cycle 237 — SEC-003 F3 fixture-scoping decision (docs only, D-009)
+
+Queue state on entry: all M04/M05 engineering EXT-gated, M02 SEC-003 F3 the only open decision,
+so the cycle produced the decision record instead of code — base `28c9040`, branch
+`docs/sec003-f3-fixture-scoping`, draft PR opened from it.
+
+- Probe (`/root/.hermes/cache/scratch/sec003/probe.mjs`, two tenants, both read tokens): the
+  seeded fixture body is byte-identical for A and B; a fixture filed only for A is served to B
+  (200); two rows with the same `(language, scenario)` are both accepted and `.get()` returns
+  whichever SQLite reaches first. Columns on disk have no tenant field.
+- Decision D-009: nullable `tenant_id`, global `NULL` rows as fallback, tenant row shadows the
+  default per language/scenario, tenant from the token only, `UNIQUE(tenant_id, language,
+  scenario)` + partial unique index on the global rows. Rejected option A (leave global) because
+  the duplicate ambiguity is a live integrity bug and the seeds are customer-named.
+- Evidence that severity stays Low: turns are authored demo text, `expected_outcome` is a label,
+  and the route is already authenticated + `read`-scoped.
+- Gates: docs-only, no code and no test changed; whole suite re-run on the branch base anyway —
+  13 files, **108/108 pass**, matching `main`. tsc/eslint/prettier untouched (no source diff).
+- Verdict on the record: cycle-run probe, not a delegated auditor — labelled as such. M02 stays
+  `changes_requested`; this closes a decision, it does not accept the milestone.
+- Telegram: none. Cycle-235 approval request was 16:44Z and the 6-hour digest window runs to
+  ~22:44Z; a decision record is not an acceptance, blocker or gate failure.
+- Resource usage: ~17 min wall, one scratch script and one temp DB (removed), no background
+  processes, no model spend beyond this session.
+- Remaining work: implement D-009 (~1 cycle, migration 0013 + both read paths + ~10 tests), then
+  M02 has only SEC-001 step 2 (owner, 5 sign-offs, unestimable until an IdP is chosen). Assumption:
+  D-008 holds; nothing here places a live call.

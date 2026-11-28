@@ -9,3 +9,10 @@ Updated: 2026-11-09T04:30Z (cycles 1; supervisor verified)
 - M04-M16: pending/design, blocked as listed in ASCENSION_MILESTONES.json.
 
 No completion percentages are claimed. Remote main at last sync: 75b191acff9cde5a3e8ee6d62033fcd80380a7c2.
+
+## Cycle 237 (2026-11-28)
+
+- SEC-003 F3 closed as a decision, not code: conversation fixtures will be tenant-scoped with a
+  global fallback (D-009). Probe evidence: identical body across two tenants, A-filed fixture
+  served to B, unconstrained duplicate `(language, scenario)` rows. Implementation queued.
+  No milestone accepted; M02 still gated on SEC-001 step 2 (IdP, owner).
