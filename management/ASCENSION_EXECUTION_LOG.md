@@ -40,9 +40,10 @@ so the cycle produced the decision record instead of code — base `28c9040`, br
   (200); two rows with the same `(language, scenario)` are both accepted and `.get()` returns
   whichever SQLite reaches first. Columns on disk have no tenant field.
 - Decision D-009: nullable `tenant_id`, global `NULL` rows as fallback, tenant row shadows the
-  default per language/scenario, tenant from the token only, `UNIQUE(tenant_id, language,
-  scenario)` + partial unique index on the global rows. Rejected option A (leave global) because
-  the duplicate ambiguity is a live integrity bug and the seeds are customer-named.
+  default per language/scenario, tenant from the token only, plus per-scope uniqueness
+  (`UNIQUE(tenant_id, language, scenario)` and a partial unique index on the global rows).
+  Rejected option A (leave global) because the duplicate ambiguity is a live integrity bug and
+  the seeds are customer-named.
 - Evidence that severity stays Low: turns are authored demo text, `expected_outcome` is a label,
   and the route is already authenticated + `read`-scoped.
 - Gates: docs-only, no code and no test changed; whole suite re-run on the branch base anyway —
