@@ -133,6 +133,21 @@ describe('MCP tool authorization', () => {
     expect(parse(audit).status).toBe(403);
   });
 
+  it('defaults an omitted audit tenant_id to the token tenant', async () => {
+    await createAuditLogger().log({
+      tenant_id: tenantB,
+      event_type: 'tenant_b_event',
+      actor_type: 'system',
+      action: 'b_only',
+    });
+
+    const result = await server.callTool('access_audit_log', { limit: 50 });
+    expect(result.isError).toBeFalsy();
+    const events = parse(result).events;
+    expect(events.every(e => e.tenant_id === tenantA)).toBe(true);
+    expect(events.some(e => e.event_type === 'tenant_b_event')).toBe(false);
+  });
+
   it('lets tenant-free onboard_tenant through under a valid token', async () => {
     const result = await server.callTool('onboard_tenant', {
       name: 'New Tenant',

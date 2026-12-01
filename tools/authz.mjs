@@ -35,6 +35,12 @@ export const TOOL_SCOPES = Object.freeze({
 /** Tools that create a tenant, so no tenant binding can be asserted yet. */
 export const TENANT_FREE_TOOLS = Object.freeze(new Set(['onboard_tenant']));
 
+/**
+ * Tools whose tenant_id is optional in the schema: in strict mode the token's
+ * tenant is filled in rather than letting the query fall back to "all tenants".
+ */
+export const TENANT_DEFAULTED_TOOLS = Object.freeze(new Set(['access_audit_log']));
+
 const DEV_TOKEN_PREFIX = 'cf_dev_';
 
 function deny(status, error, extra = {}) {
@@ -104,6 +110,10 @@ export function createToolAuthorizer(options = {}) {
     const required = TOOL_SCOPES[toolName];
     if (required && !hasScopes(context, required)) {
       return deny(403, `Insufficient scope for ${toolName}`, { required });
+    }
+
+    if (TENANT_DEFAULTED_TOOLS.has(toolName) && !args.tenant_id) {
+      args.tenant_id = context.tenantId;
     }
 
     if (!TENANT_FREE_TOOLS.has(toolName) && args.tenant_id) {
