@@ -27,7 +27,7 @@ and drops back to a reported break.
 
 ## Non-blocking findings
 
-- F1: a checkpoint only explains a boundary taken exactly at its head (probe P4: checkpointing *after*
+- F1: a checkpoint only explains a boundary taken exactly at its head (probe P4: checkpointing _after_
   deleting leaves the new boundary unexplained and correctly reports a break). Archiving must
   checkpoint the boundary it is about to create; that driver belongs to the owner archival policy. A checkpoint policy/driver is not built here (owner archival policy
   still open).
