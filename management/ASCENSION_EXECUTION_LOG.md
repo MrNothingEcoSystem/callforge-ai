@@ -93,3 +93,5 @@
   decision on #217 (with #215/#214), N2/N4 follow-up, TECH-004 direction, M02 IdP pick. No merge,
   deploy, live call, spend or publication this cycle. Next digest window opens 14:48Z; a milestone
   acceptance and an owner approval request are both in play this cycle.
+- Records committed at `691e535` (docs only, CI `verify` PASS run 46646042567); remote SHA verified
+  equal. Verdict also posted as PR comment 7311119120. Telegram approval-request sent (receipt `sent`).
