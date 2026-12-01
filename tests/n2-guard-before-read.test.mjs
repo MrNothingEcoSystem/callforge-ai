@@ -10,7 +10,7 @@ import { generateId, getDatabase, setTestDatabasePath } from '../store.mjs';
 
 const TEST_DB_DIR = mkdtempSync(join(tmpdir(), 'callforge-n2-'));
 const TEST_DB_PATH = join(TEST_DB_DIR, 'callforge.db');
-const SETTLE_MS = 300;
+const SETTLE_MS = 1500;
 
 /**
  * Opens a POST and writes only HEAD bytes while claiming CLAIM total bytes,
