@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import http from 'node:http';
 import { CallforgeHttpServer } from '../server.mjs';
-import { generateCodeVerifier, pkceS256 } from '../oauth.mjs';
+import { createOAuthServer, generateCodeVerifier, pkceS256 } from '../oauth.mjs';
 import { generateId, getDatabase, setTestDatabasePath } from '../store.mjs';
 
 const TEST_DB_DIR = mkdtempSync(join(tmpdir(), 'callforge-m09-dcr-'));
@@ -73,6 +73,20 @@ function requestRaw(port, method, path, payload) {
   });
 }
 
+function listener(instance) {
+  return (req, res) => {
+    const url = new URL(req.url, 'http://x');
+    instance
+      .routeRequest(req, res, url.pathname, req.method, Object.fromEntries(url.searchParams))
+      .catch(() => {
+        if (!res.headersSent) {
+          res.writeHead(500, { 'Content-Type': 'application/json' });
+        }
+        res.end(JSON.stringify({ error: 'server_error' }));
+      });
+  };
+}
+
 describe('M09 §7B RFC 7591 dynamic client registration', () => {
   const tenantA = generateId();
   let server;
@@ -86,10 +100,7 @@ describe('M09 §7B RFC 7591 dynamic client registration', () => {
     getDatabase()
       .prepare('INSERT INTO tenants (id, name, settings) VALUES (?, ?, ?)')
       .run(tenantA, 'A', '{}');
-    server.server = http.createServer((req, res) => {
-      const url = new URL(req.url, 'http://x');
-      server.routeRequest(req, res, url.pathname, req.method, Object.fromEntries(url.searchParams));
-    });
+    server.server = http.createServer(listener(server));
     await new Promise(resolve => server.server.listen(0, resolve));
     port = server.server.address().port;
   });
@@ -281,7 +292,7 @@ describe('M09 §7B RFC 7591 dynamic client registration', () => {
     const missing = await request(port, 'POST', '/oauth/token', {
       body: { code: bad.code, code_verifier: bad.verifier, client_id: clientId },
     });
-    expect(missing.status).toBe(400);
+    expect(missing.status).toBe(401);
     expect(missing.body.error).toBe('invalid_client');
     expect(missing.body.error_description).toBe('Client authentication failed');
 
@@ -311,10 +322,7 @@ describe('M09 §7B review remediation (F1-F4)', () => {
     getDatabase()
       .prepare('INSERT INTO tenants (id, name, settings) VALUES (?, ?, ?)')
       .run(tenantA, 'A', '{}');
-    server.server = http.createServer((req, res) => {
-      const url = new URL(req.url, 'http://x');
-      server.routeRequest(req, res, url.pathname, req.method, Object.fromEntries(url.searchParams));
-    });
+    server.server = http.createServer(listener(server));
     await new Promise(resolve => server.server.listen(0, resolve));
     port = server.server.address().port;
   });
@@ -394,7 +402,7 @@ describe('M09 §7B review remediation (F1-F4)', () => {
       body: { redirect_uris: [REDIRECT], token_endpoint_auth_method: 'client_secret_post' },
     });
     expect(res.body.client_secret).toBeTruthy();
-    expect(res.body.client_secret_expires_at).toBe(0);
+    expect(res.body.client_secret_expires_at).toBeGreaterThan(Math.floor(Date.now() / 1000));
     const pub = await request(port, 'POST', '/oauth/register', {
       body: { redirect_uris: [REDIRECT] },
     });
@@ -444,20 +452,13 @@ describe('M09 §7B platform hardening (F5-F7/F9/F12/F16/F17/F19/F20)', () => {
   let server;
   let limited;
   let limitedPort;
+  let expiring;
+  let expiringPort;
   let port;
 
   async function boot(instance) {
     await instance.initialize();
-    instance.server = http.createServer((req, res) => {
-      const url = new URL(req.url, 'http://x');
-      instance.routeRequest(
-        req,
-        res,
-        url.pathname,
-        req.method,
-        Object.fromEntries(url.searchParams),
-      );
-    });
+    instance.server = http.createServer(listener(instance));
     return new Promise(resolve =>
       instance.server.listen(0, () => resolve(instance.server.address().port)),
     );
@@ -466,18 +467,21 @@ describe('M09 §7B platform hardening (F5-F7/F9/F12/F16/F17/F19/F20)', () => {
   beforeAll(async () => {
     mkdirSync(TEST_DB_DIR, { recursive: true });
     setTestDatabasePath(TEST_DB_PATH);
-    server = new CallforgeHttpServer({ oauthOptions: { registrationTtlMs: 100 } });
+    server = new CallforgeHttpServer({ oauthOptions: { registrationTtlMs: 60_000 } });
     port = await boot(server);
     getDatabase()
       .prepare('INSERT INTO tenants (id, name, settings) VALUES (?, ?, ?)')
       .run(tenantB, 'B', '{}');
     limited = new CallforgeHttpServer({ oauthOptions: { registerRateMax: 2 } });
     limitedPort = await boot(limited);
+    expiring = new CallforgeHttpServer({ oauthOptions: { registrationTtlMs: 100 } });
+    expiringPort = await boot(expiring);
   });
 
   afterAll(async () => {
     await server.shutdown();
     await limited.shutdown();
+    await expiring.shutdown();
   });
 
   const mint = async (clientId, verifier = generateCodeVerifier()) => {
@@ -553,6 +557,7 @@ describe('M09 §7B platform hardening (F5-F7/F9/F12/F16/F17/F19/F20)', () => {
     const bad = await request(port, 'POST', '/oauth/token', {
       body: { code, code_verifier: verifier, client_id: reg.body.client_id },
     });
+    expect(bad.status).toBe(401);
     expect(bad.body.error).toBe('invalid_client');
     const retry = await request(port, 'POST', '/oauth/token', {
       body: {
@@ -567,12 +572,12 @@ describe('M09 §7B platform hardening (F5-F7/F9/F12/F16/F17/F19/F20)', () => {
   });
 
   it('F5: registrations expire and behave like unknown clients', async () => {
-    const reg = await request(port, 'POST', '/oauth/register', {
+    const reg = await request(expiringPort, 'POST', '/oauth/register', {
       body: { redirect_uris: [REDIRECT] },
     });
-    expect(reg.body.expires_at).toBeGreaterThan(Math.floor(Date.now() / 1000));
+    expect(reg.body.expires_at).toBeGreaterThanOrEqual(Math.floor(Date.now() / 1000));
     await new Promise(r => setTimeout(r, 150));
-    const res = await request(port, 'POST', '/oauth/authorize', {
+    const res = await request(expiringPort, 'POST', '/oauth/authorize', {
       body: {
         tenant_id: tenantB,
         client_id: reg.body.client_id,
@@ -599,6 +604,99 @@ describe('M09 §7B platform hardening (F5-F7/F9/F12/F16/F17/F19/F20)', () => {
     expect(third.status).toBe(429);
     expect(third.body.error).toBe('temporarily_unavailable');
     expect(Number(third.headers['retry-after'])).toBeGreaterThan(0);
+  });
+
+  it('B1: eviction cannot re-open the F4 sim exemption', async () => {
+    const unit = createOAuthServer({ registrationTtlMs: 1 });
+    process.env.SIMULATION_MODE = 'false';
+    try {
+      const reg = unit.registerClient({ redirect_uris: [REDIRECT] });
+      await new Promise(r => setTimeout(r, 10));
+      // Touching the expired client deletes it, so a size-based gate would flip.
+      const stale = unit.authorize({
+        tenant_id: tenantB,
+        client_id: reg.client.client_id,
+        redirect_uri: REDIRECT,
+        code_challenge: pkceS256(generateCodeVerifier()),
+      });
+      expect(stale.error).toContain('Unknown client_id');
+      const sim = unit.authorize({
+        tenant_id: tenantB,
+        client_id: 'callforge-sim',
+        code_challenge: pkceS256(generateCodeVerifier()),
+      });
+      expect(sim.error).toContain('Unknown client_id');
+    } finally {
+      delete process.env.SIMULATION_MODE;
+    }
+  });
+
+  it('B2: authorize body failures are JSON errors, not 500s or hangs', async () => {
+    const malformed = await requestRaw(port, 'POST', '/oauth/authorize', '{"tenant_id":');
+    expect(malformed.status).toBe(400);
+    expect(malformed.body.error).toBe('invalid_request');
+
+    const huge = await requestRaw(
+      port,
+      'POST',
+      '/oauth/authorize',
+      JSON.stringify({ tenant_id: 'x'.repeat(70 * 1024) }),
+    );
+    expect(huge.status).toBe(413);
+
+    const hugeToken = await requestRaw(
+      port,
+      'POST',
+      '/oauth/token',
+      JSON.stringify({ code: 'x'.repeat(70 * 1024) }),
+    );
+    expect(hugeToken.status).toBe(413);
+  });
+
+  it('B3: keys the rate limit on X-Forwarded-For only when trusted', async () => {
+    const post = headers =>
+      new Promise((resolve, reject) => {
+        const payload = JSON.stringify({ redirect_uris: [REDIRECT] });
+        const req = http.request(
+          {
+            host: '127.0.0.1',
+            port: limitedPort,
+            method: 'POST',
+            path: '/oauth/register',
+            headers: {
+              'Content-Type': 'application/json',
+              'Content-Length': Buffer.byteLength(payload),
+              ...headers,
+            },
+          },
+          res => {
+            res.resume();
+            res.on('end', () => resolve(res.statusCode));
+          },
+        );
+        req.on('error', reject);
+        req.end(payload);
+      });
+    process.env.CALLFORGE_TRUST_PROXY = 'true';
+    try {
+      expect(await post({ 'X-Forwarded-For': '203.0.113.9' })).toBe(201);
+      expect(await post({ 'X-Forwarded-For': '203.0.113.9' })).toBe(201);
+      expect(await post({ 'X-Forwarded-For': '203.0.113.10' })).toBe(201);
+      expect(await post({ 'X-Forwarded-For': '203.0.113.9' })).toBe(429);
+      // Untrusted mode falls back to the socket peer, which is already exhausted.
+      delete process.env.CALLFORGE_TRUST_PROXY;
+      expect(await post({ 'X-Forwarded-For': '203.0.113.77' })).toBe(429);
+    } finally {
+      delete process.env.CALLFORGE_TRUST_PROXY;
+    }
+  });
+
+  it('deduplicates before applying the 1-5 bound', async () => {
+    const res = await request(port, 'POST', '/oauth/register', {
+      body: { redirect_uris: Array(6).fill(REDIRECT) },
+    });
+    expect(res.status).toBe(201);
+    expect(res.body.redirect_uris).toEqual([REDIRECT]);
   });
 
   it('F17: GET /oauth/register is 405 with Allow: POST', async () => {

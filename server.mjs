@@ -68,6 +68,22 @@ function readJsonBody(req) {
   });
 }
 
+/**
+ * B3: behind Traefik every caller shares the proxy's socket address, so the
+ * limiter keys on exactly one trusted X-Forwarded-For hop when opted in.
+ * Trusting XFF unconditionally would let a direct caller mint a new key per request.
+ */
+function clientAddress(req) {
+  if (process.env.CALLFORGE_TRUST_PROXY === 'true') {
+    const forwarded = req.headers?.['x-forwarded-for'];
+    const hop = Array.isArray(forwarded) ? forwarded[0] : forwarded;
+    if (hop && typeof hop === 'string' && hop.trim()) {
+      return hop.split(',')[0].trim();
+    }
+  }
+  return req.socket?.remoteAddress;
+}
+
 /** RFC 6749 §5.2 wire shape: machine-readable code plus a description. */
 function sendOAuthError(res, err, fallbackStatus = 400) {
   const status = err?.status || fallbackStatus;
@@ -361,7 +377,13 @@ class CallforgeHttpServer {
   }
 
   async handleOAuthAuthorize(req, res) {
-    const body = await readJsonBody(req);
+    let body;
+    try {
+      body = await readJsonBody(req);
+    } catch (err) {
+      sendOAuthError(res, err);
+      return;
+    }
     const result = this.oauth.authorize(body);
     if (result.error) {
       res.writeHead(400, { 'Content-Type': 'application/json' });
@@ -384,14 +406,14 @@ class CallforgeHttpServer {
     try {
       body = await readJsonBody(req);
     } catch (err) {
-      await this.auditRegisterFailure(req, err.oauthError || 'invalid_request', err.message);
+      void this.auditRegisterFailure(req, err.oauthError || 'invalid_request', err.message);
       sendOAuthError(res, err);
       return;
     }
-    const result = this.oauth.registerClient(body, { remoteAddress: req.socket?.remoteAddress });
+    const result = this.oauth.registerClient(body, { remoteAddress: clientAddress(req) });
     if (result.error) {
       // F16: a rejected or capped registration must leave a trail.
-      await this.auditRegisterFailure(req, result.error, result.error_description);
+      void this.auditRegisterFailure(req, result.error, result.error_description);
       sendOAuthError(res, result);
       return;
     }
@@ -424,7 +446,7 @@ class CallforgeHttpServer {
       payload: {
         error,
         error_description: errorDescription,
-        remote_address: req.socket?.remoteAddress,
+        remote_address: clientAddress(req),
       },
     });
   }

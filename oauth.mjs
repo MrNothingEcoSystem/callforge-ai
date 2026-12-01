@@ -270,12 +270,20 @@ export function createOAuthServer(options = {}) {
   const registrationTtlMs = options.registrationTtlMs ?? REGISTRATION_TTL_MS;
   // F5: per-source sliding window so an unauthenticated caller cannot churn the registry.
   const registerWindows = new Map();
+  // B1: never derive the sim exemption from live map size — eviction would re-open F4.
+  let everRegistered = false;
 
   function evictExpiredClients() {
     const now = Date.now();
     for (const [id, record] of registeredClients) {
       if (record.expires_at && record.expires_at <= now) {
         registeredClients.delete(id);
+      }
+    }
+    // B4: drop windows whose hits have all aged out, so the map cannot grow per source.
+    for (const [key, hits] of registerWindows) {
+      if (hits.every(t => now - t >= registerRateWindowMs)) {
+        registerWindows.delete(key);
       }
     }
   }
@@ -294,11 +302,10 @@ export function createOAuthServer(options = {}) {
     const now = Date.now();
     const hits = (registerWindows.get(key) || []).filter(t => now - t < registerRateWindowMs);
     if (hits.length >= registerRateMax) {
+      // Non-blocking 5: never return Retry-After: 0 on a boundary hit.
       registerWindows.set(key, hits);
-      return {
-        allowed: false,
-        retryAfterSeconds: Math.ceil((registerRateWindowMs - (now - hits[0])) / 1000),
-      };
+      const waitMs = registerRateWindowMs - (now - hits[0]);
+      return { allowed: false, retryAfterSeconds: Math.max(1, Math.ceil(waitMs / 1000)) };
     }
     hits.push(now);
     registerWindows.set(key, hits);
@@ -324,7 +331,9 @@ export function createOAuthServer(options = {}) {
           error_description: 'Too many client registration requests; retry later',
         };
       }
-      const redirectUris = input.redirect_uris;
+      const redirectUris = Array.isArray(input.redirect_uris)
+        ? [...new Set(input.redirect_uris)]
+        : input.redirect_uris;
       if (!Array.isArray(redirectUris) || redirectUris.length === 0 || redirectUris.length > 5) {
         return {
           error: 'invalid_redirect_uri',
@@ -400,7 +409,7 @@ export function createOAuthServer(options = {}) {
         client_id_issued_at: Math.floor(Date.now() / 1000),
         expires_at: Date.now() + registrationTtlMs,
         client_name: input.client_name ? input.client_name.slice(0, 200) : undefined,
-        redirect_uris: [...new Set(redirectUris)],
+        redirect_uris: [...redirectUris],
         grant_types: [...grantTypes],
         response_types: [...responseTypes],
         token_endpoint_auth_method: authMethod,
@@ -408,11 +417,20 @@ export function createOAuthServer(options = {}) {
       };
       if (authMethod === 'client_secret_post') {
         record.client_secret = b64url(randomBytes(32));
-        // RFC 7591 §3.2.1: required whenever a secret is issued; 0 = never expires.
-        record.client_secret_expires_at = 0;
+        // RFC 7591 §3.2.1: required whenever a secret is issued. The secret
+        // cannot outlive the registration TTL, so it expires with it.
+        record.client_secret_expires_at = Math.floor(record.expires_at / 1000);
       }
       registeredClients.set(record.client_id, record);
-      return { client: { ...record, scope: scopes ? scopes.join(' ') : undefined } };
+      everRegistered = true;
+      return {
+        client: {
+          ...record,
+          // Non-blocking 1: echo epoch seconds, not the internal millisecond deadline.
+          expires_at: Math.floor(record.expires_at / 1000),
+          scope: scopes ? scopes.join(' ') : undefined,
+        },
+      };
     },
 
     /**
@@ -462,7 +480,7 @@ export function createOAuthServer(options = {}) {
       // production-shaped deployment (SIMULATION_MODE=false) must use DCR.
       const simAllowed =
         client_id === 'callforge-sim' &&
-        (registeredClients.size === 0 || process.env.SIMULATION_MODE !== 'false');
+        (!everRegistered || process.env.SIMULATION_MODE !== 'false');
       if (!client && !simAllowed) {
         return { error: `Unknown client_id: ${client_id}` };
       }
@@ -530,6 +548,7 @@ export function createOAuthServer(options = {}) {
         ) {
           // F19: the code stays redeemable so a corrected secret retry works.
           return {
+            status: 401,
             error: 'invalid_client',
             error_description: 'Client authentication failed',
           };
