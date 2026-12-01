@@ -113,3 +113,4 @@
 - Resource usage: ~19 min wall, one worktree, no background jobs. Remaining: owner merge on #217/#218,
   TECH-004 direction, M02 IdP pick. No merge, deploy, live call, spend or publication.
 - Telegram: not sent — last digest 2026-12-01T08:48Z (next window opens 14:48Z) and the cycle 243 approval request is already with the owner; no milestone acceptance or new blocker this cycle.
+- Records committed at `c9c9893` (CI `verify` PASS run 46651870677); delivery-receipt commit `7ab7e20` (CI PASS run 46652100318). Code reviewed at `83e01ba` (CI PASS); later commits are docs/ledger only. Remote SHA verified equal to local.
