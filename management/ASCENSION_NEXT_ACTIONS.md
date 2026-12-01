@@ -69,7 +69,7 @@ items: tenant context is derived from a verified token, `TOOL_SCOPES` is enforce
 calls fail 403, missing tokens fail closed 401, and legacy `cf_dev_` tokens need
 `CALLFORGE_MCP_ALLOW_DEV_TOKEN=1`. Review caught one unscoped-audit read (optional `tenant_id` fell through
 to a global query) — fixed in `1f47e38` with a test. Gates 124/124 x3, lint/typecheck/format/audit clean,
-CI `verify` PASS at `d0fab77`; read-only review ACCEPT (`management/M01_ISSUE8_TOOL_AUTHZ_REVIEW.md`).
+CI `verify` PASS at `ca7a0af`; read-only review ACCEPT (`management/M01_ISSUE8_TOOL_AUTHZ_REVIEW.md`).
 
 Next, in priority order:
 
