@@ -137,6 +137,20 @@ describe('N1: /simulate body reader hardening', () => {
     expect(conv.status).toBe(400);
   });
 
+  it('applies the same cap and no-store mapping to the conversation handler', async () => {
+    const pad = 'A'.repeat(70000);
+    const tooBig = await postRaw(port, '/simulate/conversation', {
+      token,
+      chunks: [JSON.stringify({ language: 'en', scenario: pad })],
+    });
+    expect(tooBig.status).toBe(413);
+    expect(tooBig.headers['cache-control']).toBe('no-store');
+
+    const conv = await postRaw(port, '/simulate/conversation', { token, chunks: ['not json'] });
+    expect(conv.status).toBe(400);
+    expect(conv.headers['cache-control']).toBe('no-store');
+  });
+
   it('answers a JSON null body with 400, not a 500', async () => {
     const res = await postRaw(port, '/simulate/call', { token, chunks: ['null'] });
     expect(res.status).toBe(400);
