@@ -174,3 +174,25 @@ Next, in priority order:
    of the owner IdP pick. Also take the `WWW-Authenticate` origin derivation note only if DCR needs it.
 3. Owner: M02 IdP pick for SEC-001 step 2 (fixes the opaque `callforge` issuer).
 4. Owner: archival policy (#222 F1); TECH-004 direction.
+
+## Cycle 251 — M09 §7B DCR (draft PR #224), review F1-F4 remediated
+
+`fix/m09-dcr` (`b0bc2ee`, draft PR #224, stacked on #223) adds RFC 7591 `POST /oauth/register`
+(redirect_uris 1-5, https or loopback http, no fragment; grant/response-type and auth-method
+validation; scope subset; 201 metadata; per-client redirect+scope enforcement at authorize;
+constant-time client secret at token; discovery `registration_endpoint`). Independent read-only
+review returned CHANGES-REQUESTED on four blocking findings — loopback port matching (RFC 8252 §7.3),
+missing `no-store`, missing `client_secret_expires_at`, and the `callforge-sim` default defeating the
+whole feature — all fixed at `ef40b82`, suite 164/164 x3, gates clean. Record:
+`management/M09_DCR_CLIENT_REGISTRATION_REVIEW.md` (F5-F20 non-blocking, open).
+
+Next, in priority order:
+
+1. Owner merge decision unchanged: #217, #219, #220, #221, #222, #223, then #224, retargeting each as
+   its parent lands.
+2. F5/F6/F7/F19 hardening (registry TTL+429, body cap, RFC 6749 error codes, non-burning client-auth
+   failure) — one bounded branch. Then F8/F10/F11/F13/F14 conformance details.
+3. RFC 7592 management endpoint + CIMD if the MCP client set needs update/delete; both need a decision
+   on durability, since the registry is in-memory.
+4. Owner: M02 IdP pick for SEC-001 step 2 (also settles whether this AS survives at all in prod).
+5. Owner: archival policy (#222 F1); TECH-004 direction.

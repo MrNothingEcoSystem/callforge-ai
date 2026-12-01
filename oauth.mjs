@@ -26,7 +26,7 @@ export const ROLES = {
   auditor: ['read', 'audit'],
 };
 
-const ALL_SCOPES = new Set(Object.values(ROLES).flat());
+export const ALL_SCOPES = new Set(Object.values(ROLES).flat());
 
 /**
  * M09/RFC 9728: the canonical protected resource. Only a deployment that
@@ -181,6 +181,78 @@ export function validateAccessToken(token, nowSeconds = Math.floor(Date.now() / 
   };
 }
 
+const MAX_REGISTERED_CLIENTS = 500;
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/**
+ * RFC 7591 §2 redirect URI rules: absolute, no fragment, https unless the host
+ * is a loopback address (RFC 8252 §7.3 native-app redirect).
+ */
+function validRedirectUri(raw) {
+  if (typeof raw !== 'string' || raw === '') {
+    return false;
+  }
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (url.hash) {
+    return false;
+  }
+  if (url.protocol === 'https:') {
+    return true;
+  }
+  return url.protocol === 'http:' && LOOPBACK_HOSTS.has(url.hostname);
+}
+
+/**
+ * RFC 8252 §7.3: authorization servers MUST allow any port on a loopback
+ * redirect at request time, so loopback URIs compare on scheme/host/path only.
+ * Everything else compares exactly, in URL-normalized form (host case and
+ * default ports already collapsed by the parser).
+ */
+function sameRedirectUri(registered, presented) {
+  let a;
+  let b;
+  try {
+    a = new URL(registered);
+    b = new URL(presented);
+  } catch {
+    return false;
+  }
+  a.hash = '';
+  b.hash = '';
+  if (
+    a.protocol !== b.protocol ||
+    a.hostname !== b.hostname ||
+    a.pathname !== b.pathname ||
+    a.search !== b.search
+  ) {
+    return false;
+  }
+  if (a.protocol === 'http:' && LOOPBACK_HOSTS.has(a.hostname)) {
+    return true;
+  }
+  return a.port === b.port;
+}
+
+function normalizeScopeInput(scope) {
+  if (scope === undefined) {
+    return { scopes: null };
+  }
+  const list = Array.isArray(scope) ? scope : String(scope).split(' ');
+  const clean = [...new Set(list.map(s => String(s).trim()).filter(Boolean))];
+  if (clean.length === 0) {
+    return { error: 'scope must name at least one scope' };
+  }
+  if (clean.some(s => !ALL_SCOPES.has(s))) {
+    return { error: 'unknown scope requested' };
+  }
+  return { scopes: clean };
+}
+
 export function hasScopes(context, required) {
   const granted = new Set(context?.scopes || []);
   return required.every(s => granted.has(s));
@@ -188,8 +260,90 @@ export function hasScopes(context, required) {
 
 export function createOAuthServer() {
   const pendingCodes = new Map();
+  const registeredClients = new Map();
 
   return {
+    /**
+     * RFC 7591 dynamic client registration. In-memory like the code store:
+     * this is the dev stand-in for the real IdP, so registrations do not
+     * survive a restart.
+     */
+    registerClient(input) {
+      if (!input || typeof input !== 'object') {
+        input = {};
+      }
+      if (registeredClients.size >= MAX_REGISTERED_CLIENTS) {
+        return {
+          status: 503,
+          error: 'invalid_client_metadata',
+          error_description: 'Client registration capacity reached',
+        };
+      }
+      const redirectUris = input.redirect_uris;
+      if (!Array.isArray(redirectUris) || redirectUris.length === 0 || redirectUris.length > 5) {
+        return {
+          error: 'invalid_redirect_uri',
+          error_description: 'redirect_uris must contain 1-5 absolute URIs',
+        };
+      }
+      if (!redirectUris.every(validRedirectUri)) {
+        return {
+          error: 'invalid_redirect_uri',
+          error_description:
+            'Each redirect_uri must be absolute https (http only on loopback) and carry no fragment',
+        };
+      }
+      const grantTypes = input.grant_types ?? ['authorization_code'];
+      if (!Array.isArray(grantTypes) || grantTypes.some(g => g !== 'authorization_code')) {
+        return {
+          error: 'invalid_client_metadata',
+          error_description: 'Only the authorization_code grant is supported',
+        };
+      }
+      const responseTypes = input.response_types ?? ['code'];
+      if (!Array.isArray(responseTypes) || responseTypes.some(r => r !== 'code')) {
+        return {
+          error: 'invalid_client_metadata',
+          error_description: 'Only the code response type is supported',
+        };
+      }
+      const authMethod = input.token_endpoint_auth_method ?? 'none';
+      if (!['none', 'client_secret_post'].includes(authMethod)) {
+        return {
+          error: 'invalid_client_metadata',
+          error_description: 'token_endpoint_auth_method must be none or client_secret_post',
+        };
+      }
+      const { scopes, error: scopeError } = normalizeScopeInput(input.scope);
+      if (scopeError) {
+        return { error: 'invalid_client_metadata', error_description: scopeError };
+      }
+      if (input.client_name !== undefined && typeof input.client_name !== 'string') {
+        return {
+          error: 'invalid_client_metadata',
+          error_description: 'client_name must be a string',
+        };
+      }
+
+      const record = {
+        client_id: `cf_client_${b64url(randomBytes(18))}`,
+        client_id_issued_at: Math.floor(Date.now() / 1000),
+        client_name: input.client_name ? input.client_name.slice(0, 200) : undefined,
+        redirect_uris: [...redirectUris],
+        grant_types: [...grantTypes],
+        response_types: [...responseTypes],
+        token_endpoint_auth_method: authMethod,
+        scope: scopes,
+      };
+      if (authMethod === 'client_secret_post') {
+        record.client_secret = b64url(randomBytes(32));
+        // RFC 7591 §3.2.1: required whenever a secret is issued; 0 = never expires.
+        record.client_secret_expires_at = 0;
+      }
+      registeredClients.set(record.client_id, record);
+      return { client: { ...record, scope: scopes ? scopes.join(' ') : undefined } };
+    },
+
     /**
      * Authorization endpoint (simulation IdP step): records the server-side
      * tenant + role binding and issues a single-use code bound to PKCE.
@@ -199,6 +353,7 @@ export function createOAuthServer() {
       client_id = 'callforge-sim',
       role = 'operator',
       scope,
+      redirect_uri,
       resource,
       code_challenge,
       code_challenge_method = 'S256',
@@ -229,6 +384,28 @@ export function createOAuthServer() {
         return { error: 'Unknown scope requested' };
       }
       const roleScopes = new Set(ROLES[role]);
+      // RFC 7591: a registered client must present one of its registered
+      // redirect URIs and may not exceed the scope it registered with.
+      const client = registeredClients.get(client_id);
+      // The sim client is only implicit: it is not a registered client, so a
+      // production-shaped deployment (SIMULATION_MODE=false) must use DCR.
+      const simAllowed =
+        client_id === 'callforge-sim' &&
+        (registeredClients.size === 0 || process.env.SIMULATION_MODE !== 'false');
+      if (!client && !simAllowed) {
+        return { error: `Unknown client_id: ${client_id}` };
+      }
+      if (client) {
+        if (!redirect_uri) {
+          return { error: 'redirect_uri required for registered clients' };
+        }
+        if (!client.redirect_uris.some(r => sameRedirectUri(r, redirect_uri))) {
+          return { error: `Unregistered redirect_uri: ${redirect_uri}` };
+        }
+        if (client.scope && requested.some(s => !client.scope.includes(s))) {
+          return { error: 'Requested scope exceeds the client registration' };
+        }
+      }
       const granted = requested.filter(s => roleScopes.has(s));
       if (granted.length === 0) {
         return { error: 'Role does not allow any requested scope' };
@@ -254,6 +431,7 @@ export function createOAuthServer() {
       code,
       code_verifier,
       client_id = 'callforge-sim',
+      client_secret,
     }) {
       if (grant_type !== 'authorization_code') {
         return { error: 'Unsupported grant_type' };
@@ -270,6 +448,18 @@ export function createOAuthServer() {
       }
       if (record.client_id !== client_id) {
         return { error: 'Client mismatch' };
+      }
+      const client = registeredClients.get(record.client_id);
+      if (client?.token_endpoint_auth_method === 'client_secret_post') {
+        const presentedSecret = Buffer.from(client_secret || '');
+        const expectedSecret = Buffer.from(client.client_secret);
+        if (
+          presentedSecret.length !== expectedSecret.length ||
+          !timingSafeEqual(presentedSecret, expectedSecret)
+        ) {
+          record.used = true;
+          return { error: 'Client authentication failed' };
+        }
       }
       const presented = code_verifier ? Buffer.from(pkceS256(code_verifier)) : Buffer.alloc(0);
       const expected = Buffer.from(record.code_challenge);
