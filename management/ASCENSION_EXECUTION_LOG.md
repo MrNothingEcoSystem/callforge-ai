@@ -98,3 +98,11 @@ step 2 owner-gated). Base `47e0404` (M02 identity head, PR #212), branch
   rejection, tenant/global coexistence and cascade delete re-probed directly; F1 (0013 numbering
   vs the pending 0004-0012 stack), F2 (MCP tenant is a caller assertion) and F3 (no fixture CRUD)
   recorded as non-blocking.
+- Gate failure found on first push (`f092afd`): CI `verify` died at `pnpm audit` on
+  GHSA-ghv9-86vm-4v8m — critical cross-spawn 7.0.6, transitively via `@modelcontextprotocol/sdk`
+  and `eslint`. Pre-existing on main (its last green run predates the advisory), but it blocks this
+  gate too. Fixed by `overrides: cross-spawn: ^7.1.0` in `pnpm-workspace.yaml` (pnpm 12 no longer
+  reads the `pnpm` key from package.json); resolves 7.1.2, lockfile churn is 13 lines after prettier.
+  `pnpm audit` clean, only cross-spawn version changed.
+- Gates re-run on `f37f4c7`: audit clean, 153/153, typecheck, lint, format all clean; CI `verify`
+  PASS (run 46610005803). PR #214 head `f37f4c7`.
