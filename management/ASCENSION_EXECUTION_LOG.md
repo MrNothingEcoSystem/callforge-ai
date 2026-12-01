@@ -280,6 +280,8 @@
 - Not done: DCR/CIMD (§7B) — next; real IdP issuer (SEC-001); `/docs/mcp` still a placeholder.
 - Nothing merged, deployed, activated, spent or published.
 - Resource use: ~14 min wall, ~45k tokens, one branch, no worktrees, no background jobs, no paid calls.
+- Telegram: not sent — last digest 2026-12-01T12:30Z, next window opens 18:30Z; this is a review-finding fix,
+  not a milestone acceptance. No gate changed.
 - Remaining work estimate unchanged for the branch: DCR/CIMD plus the aud-set on authorize-response
   documentation is ~1 cycle; the branch is then feature-complete for M09 OAuth conformance short of the
   owner IdP decision.
