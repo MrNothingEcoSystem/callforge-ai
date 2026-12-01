@@ -95,3 +95,20 @@
   acceptance and an owner approval request are both in play this cycle.
 - Records committed at `691e535` (docs only, CI `verify` PASS run 46646042567); remote SHA verified
   equal. Verdict also posted as PR comment 7311119120. Telegram approval-request sent (receipt `sent`).
+
+## Cycle 244 (2026-12-01 13:00Z) — TECH-002 follow-ups N2/N4 (draft PR #218, stacked)
+
+- Sync: `git fetch`; `origin/main` = `28c9040`; branch `fix/tech-002-audit-followups` remote-equal at
+  `ed9e354`, clean. Toolchain Node v24.11.1, pnpm 12.18.0. No writes to the legacy repo.
+- Task: N2 + N4, the review-flagged TECH-002 follow-ups (the only dispatcher-executable item in the
+  next-actions list; merge decisions, TECH-004 and the IdP pick are all owner-gated). Branch cut from
+  the #217 head so it stacks; PR body marks the single-commit delta (`ed9e354..83e01ba`).
+- N2: genesis bypass now requires that no predecessor row exists behind the anchor, not merely a zeros
+  `previous_hash` on the first checked event. Test re-hashes a forged mid-chain row so only the link is
+  forged and asserts `Hash chain broken` on that id; a partial anchor at the true genesis still passes.
+- N4: one exported `hashableEvent()` feeds both `log()` and `verifyChain()`; test pins the exact hashed
+  field set and hash stability from a raw row (stray `rowid`/`event_hash` columns cannot enter the digest).
+- Gates: `pnpm test` 116/116 (3 new), lint, typecheck, format:check, audit (0 findings), frozen install.
+- Review: independent pass still owed; cycle-run self-check only. N1 stays inherent, N3 deferred to #8.
+- Resource usage: ~19 min wall, one worktree, no background jobs. Remaining: owner merge on #217/#218,
+  TECH-004 direction, M02 IdP pick. No merge, deploy, live call, spend or publication.
