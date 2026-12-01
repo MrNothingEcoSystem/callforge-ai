@@ -107,8 +107,14 @@ export function createAuditLogger() {
       return result;
     },
 
-    async verifyChain(fromEventId = null) {
+    async verifyChain(fromEventId = null, options = {}) {
       const db = getDatabase();
+      // Tenant-scoped verify (M09 §5: cross-tenant verification is forbidden).
+      // The hash chain itself links globally and `previous_hash` points at the
+      // immediately preceding row of ANY tenant, so a tenant slice is checked by
+      // seeding each row's expected predecessor from its true global predecessor
+      // rather than from the previous row in the filtered page.
+      const tenantId = options.tenantId || null;
 
       // Genesis anchor for a full-chain verify; a partial verify starting mid-chain
       // must be seeded from the real predecessor row, otherwise every mid-chain start
@@ -122,13 +128,35 @@ export function createAuditLogger() {
       let events;
 
       if (fromEventId) {
-        const anchor = db.prepare('SELECT rowid FROM audit_events WHERE id = ?').get(fromEventId);
+        const anchorSql = tenantId
+          ? 'SELECT rowid FROM audit_events WHERE id = ? AND tenant_id = ?'
+          : 'SELECT rowid FROM audit_events WHERE id = ?';
+        const anchor = tenantId
+          ? db.prepare(anchorSql).get(fromEventId, tenantId)
+          : db.prepare(anchorSql).get(fromEventId);
         if (!anchor) {
-          throw new Error(`Cannot verify chain: unknown audit event id ${fromEventId}`);
+          throw new Error(
+            tenantId
+              ? `Cannot verify chain: unknown audit event id ${fromEventId} for this tenant`
+              : `Cannot verify chain: unknown audit event id ${fromEventId}`,
+          );
         }
-        events = db
-          .prepare('SELECT * FROM audit_events WHERE rowid >= ? ORDER BY rowid ASC')
-          .all(anchor.rowid);
+        if (tenantId) {
+          events = db
+            .prepare(
+              `SELECT e.*,
+                 (SELECT p.event_hash FROM audit_events p
+                   WHERE p.rowid < e.rowid ORDER BY p.rowid DESC LIMIT 1) AS expected_previous_hash
+                 FROM audit_events e
+                 WHERE e.tenant_id = ? AND e.rowid >= ?
+                 ORDER BY e.rowid ASC`,
+            )
+            .all(tenantId, anchor.rowid);
+        } else {
+          events = db
+            .prepare('SELECT * FROM audit_events WHERE rowid >= ? ORDER BY rowid ASC')
+            .all(anchor.rowid);
+        }
         const predecessor = db
           .prepare(
             'SELECT event_hash FROM audit_events WHERE rowid < ? ORDER BY rowid DESC LIMIT 1',
@@ -139,12 +167,24 @@ export function createAuditLogger() {
         } else {
           atChainStart = true;
         }
+      } else if (tenantId) {
+        events = db
+          .prepare(
+            `SELECT e.*,
+               (SELECT p.event_hash FROM audit_events p
+                 WHERE p.rowid < e.rowid ORDER BY p.rowid DESC LIMIT 1) AS expected_previous_hash
+               FROM audit_events e
+               WHERE e.tenant_id = ?
+               ORDER BY e.rowid ASC`,
+          )
+          .all(tenantId);
       } else {
         events = db.prepare('SELECT * FROM audit_events ORDER BY rowid ASC').all();
       }
 
       let valid = true;
       const errors = [];
+      const genesisHash = '0'.repeat(64);
 
       for (const event of events) {
         // Verify event hash for all events
@@ -160,8 +200,26 @@ export function createAuditLogger() {
           });
         }
 
+        if (tenantId) {
+          // Scoped mode: the expected predecessor comes from the global chain, not
+          // from the previous row of this tenant's slice (interleaved rows belong to
+          // other tenants). Only a genuine chain origin may hold a zeros link.
+          const expected = event.expected_previous_hash ?? genesisHash;
+          if (event.previous_hash !== expected) {
+            valid = false;
+            errors.push({
+              event_id: event.id,
+              error: 'Hash chain broken',
+              expected_previous: expected,
+              actual_previous: event.previous_hash,
+            });
+          }
+          previousHash = event.event_hash;
+          continue;
+        }
+
         // Skip the predecessor check only for a genuine genesis row at the chain origin.
-        if (atChainStart && event.id === events[0]?.id && event.previous_hash === '0'.repeat(64)) {
+        if (atChainStart && event.id === events[0]?.id && event.previous_hash === genesisHash) {
           previousHash = event.event_hash;
           atChainStart = false;
           continue;
@@ -182,7 +240,13 @@ export function createAuditLogger() {
         previousHash = event.event_hash;
       }
 
-      return { valid, errors, events_checked: events.length, chain_head: previousHash };
+      return {
+        valid,
+        errors,
+        events_checked: events.length,
+        chain_head: previousHash,
+        ...(tenantId ? { scope: 'tenant', tenant_id: tenantId } : {}),
+      };
     },
 
     async getEvents(filters = {}) {

@@ -293,6 +293,113 @@ describe('Audit Logger', () => {
     expect(verification.errors).toHaveLength(0);
   });
 
+  describe('tenant-scoped verify (M09 §5)', () => {
+    const otherTenant = () => generateId();
+
+    const seedInterleaved = async () => {
+      const foreign = otherTenant();
+      getDatabase()
+        .prepare('INSERT INTO tenants (id, name, settings) VALUES (?, ?, ?)')
+        .run(foreign, 'Foreign Tenant', '{}');
+      const mine = [];
+      const theirs = [];
+      for (let i = 0; i < 3; i++) {
+        mine.push(
+          await auditLogger.log({
+            tenant_id: testTenantId,
+            event_type: `mine_${i}`,
+            actor_type: 'system',
+            action: 'test',
+          }),
+        );
+        theirs.push(
+          await auditLogger.log({
+            tenant_id: foreign,
+            event_type: `theirs_${i}`,
+            actor_type: 'system',
+            action: 'test',
+          }),
+        );
+      }
+      return { mine, theirs, foreign };
+    };
+
+    it('verifies only the requested tenant slice and passes on an intact chain', async () => {
+      const { mine } = await seedInterleaved();
+
+      const scoped = await auditLogger.verifyChain(null, { tenantId: testTenantId });
+      expect(scoped.valid).toBe(true);
+      expect(scoped.errors).toHaveLength(0);
+      expect(scoped.events_checked).toBe(mine.length);
+      expect(scoped.scope).toBe('tenant');
+
+      // No foreign rows are returned from the verification.
+      const full = await auditLogger.verifyChain();
+      expect(full.events_checked).toBe(mine.length * 2);
+    });
+
+    it('detects content tampering inside the tenant slice', async () => {
+      const { mine } = await seedInterleaved();
+      getDatabase()
+        .prepare('UPDATE audit_events SET action = ? WHERE id = ?')
+        .run('tampered', mine[1].id);
+
+      const scoped = await auditLogger.verifyChain(null, { tenantId: testTenantId });
+      expect(scoped.valid).toBe(false);
+      expect(scoped.errors.some(e => e.error === 'Event hash mismatch')).toBe(true);
+    });
+
+    it('detects a resealed row whose global predecessor link was rewritten', async () => {
+      const { mine } = await seedInterleaved();
+      const db = getDatabase();
+      const row = db
+        .prepare('SELECT rowid, tenant_id FROM audit_events WHERE id = ?')
+        .get(mine[2].id);
+      const forgedPrevious = 'f'.repeat(64);
+      db.prepare('UPDATE audit_events SET previous_hash = ? WHERE id = ?').run(
+        forgedPrevious,
+        mine[2].id,
+      );
+      const updated = db.prepare('SELECT * FROM audit_events WHERE id = ?').get(mine[2].id);
+      const resealed = await hashEventAsync({
+        ...updated,
+        payload: JSON.parse(updated.payload || '{}'),
+      });
+      db.prepare('UPDATE audit_events SET event_hash = ? WHERE id = ?').run(resealed, mine[2].id);
+
+      const scoped = await auditLogger.verifyChain(null, { tenantId: testTenantId });
+      expect(scoped.valid).toBe(false);
+      expect(scoped.errors.some(e => e.error === 'Hash chain broken')).toBe(true);
+      expect(row.rowid).toBeGreaterThan(0);
+    });
+
+    it('tampering one tenant does not invalidate another tenant slice', async () => {
+      const { theirs, foreign } = await seedInterleaved();
+      getDatabase()
+        .prepare('UPDATE audit_events SET action = ? WHERE id = ?')
+        .run('tampered', theirs[0].id);
+
+      const scoped = await auditLogger.verifyChain(null, { tenantId: testTenantId });
+      const foreignScoped = await auditLogger.verifyChain(null, { tenantId: foreign });
+      expect(scoped.valid).toBe(true);
+      expect(foreignScoped.valid).toBe(false);
+    });
+
+    it('rejects an anchor that belongs to another tenant', async () => {
+      const { theirs } = await seedInterleaved();
+      await expect(
+        auditLogger.verifyChain(theirs[0].id, { tenantId: testTenantId }),
+      ).rejects.toThrow(/unknown audit event id .* for this tenant/i);
+    });
+
+    it('supports a tenant-scoped partial verify from a known anchor', async () => {
+      const { mine } = await seedInterleaved();
+      const partial = await auditLogger.verifyChain(mine[1].id, { tenantId: testTenantId });
+      expect(partial.valid).toBe(true);
+      expect(partial.events_checked).toBe(2);
+    });
+  });
+
   it('should reject an unknown fromEventId', async () => {
     await auditLogger.log({ event_type: 'unknown_anchor', actor_type: 'system', action: 'test' });
     await expect(auditLogger.verifyChain('does-not-exist')).rejects.toThrow(/unknown audit event/i);

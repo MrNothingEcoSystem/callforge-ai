@@ -864,9 +864,12 @@ export async function registerTools(server, deps) {
         offset,
       });
 
+      // M09 §5: verification must stay inside one tenant. tenant_id is defaulted
+      // from the token by the authorizer in strict mode, so the verify scope always
+      // matches the page above; only token-less local (dev) use stays global.
       let verification = null;
       if (verify_chain) {
-        verification = await auditLogger.verifyChain();
+        verification = await auditLogger.verifyChain(null, { tenantId: tenant_id || null });
       }
 
       return {
