@@ -352,7 +352,9 @@
 - Nothing merged, deployed, activated, spent or published.
 - Resource use: ~24 min wall (over the 20-min bound by the two review passes), ~120k tokens, one branch,
   two read-only reviewer sessions, no paid calls.
+- CI `verify` PASS run 46719303530 on `ec07055c`.
 - Telegram: digest sent (window opened 18:30Z, last digest 12:30Z).
+- Telegram receipt: `sent` (8400775109), 19:06Z.
 - Remaining work estimate: body-buffer fix + F8/F10/F11/F13/F14/F15 + capacity test ~1 cycle; RFC 7592/
   CIMD ~1 cycle gated on the durability decision. The branch is OAuth-conformance complete short of
   those and the owner IdP pick.
