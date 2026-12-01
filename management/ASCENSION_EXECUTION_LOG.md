@@ -288,3 +288,32 @@
 - Verification: read-only edge-case probes in a detached worktree at `2831bb7` (slash and double-slash
   accepted, uppercase host accepted, whitespace trimmed; http scheme, non-default port, extra path and
   uppercase path still rejected) — ACCEPT, no over-normalization. CI `verify` PASS run 46701765090.
+
+## Cycle 251 — M09 §7B RFC 7591 DCR (PR #224), review F1-F4 remediated
+
+- Scope: the last unbuilt OAuth conformance item from M09 §7B, on a new branch stacked on #223.
+- `POST /oauth/register` with full metadata validation (1-5 absolute redirect URIs, https or loopback
+  http, no fragment; authorization_code/code only; none|client_secret_post; scope subset), 201 with
+  `client_id`/`client_id_issued_at`, generated secret + `client_secret_expires_at: 0` for confidential
+  clients, in-memory registry capped at 500. `authorize` requires a registered (port-agnostic for
+  loopback) redirect_uri and caps requested scope to the registration; `exchange` checks the secret in
+  constant time; discovery advertises the registration endpoint, auth methods, response types and
+  scopes. Register events are audited with a null tenant.
+- Tests: 15 in `tests/m09-dcr.test.mjs` (registration happy path, discovery fields, URI shape rules,
+  loopback variants, unsupported metadata, full flow, unknown client/unregistered redirect, scope
+  escalation, confidential secret, plus the F1-F4 remediation cases and a null body). Suite 164/164 x3.
+- Gates: eslint, tsc, prettier clean; `pnpm audit --prod` 0 findings; CI `verify` PASS on `b0bc2ee`
+  (run 46708638050).
+- Independent review at `b0bc2ee`: CHANGES-REQUESTED, blocking F1-F4 (loopback port matching, no-store,
+  client_secret_expires_at, sim-client bypass), all remediated at `ef40b82`; F5-F20 non-blocking and
+  open. Record `management/M09_DCR_CLIENT_REGISTRATION_REVIEW.md`.
+- Not done: RFC 7592 management/read endpoint, CIMD, registry durability (in-memory, dies with the
+  process), F5-F20 hardening.
+- Nothing merged, deployed, activated, spent or published.
+- Resource use: ~25 min wall (over the 20-min bound by one remediation pass), ~110k tokens, one branch,
+  one read-only background reviewer, no worktrees, no paid calls.
+- Telegram: not sent — last digest 2026-12-01T12:30Z, next window 18:30Z; review-finding remediation is
+  not a milestone acceptance.
+- Remaining work estimate: F5-F7/F19 hardening ~1 cycle; F8-F20 details ~1 cycle; 7592+CIMD ~1 cycle
+  gated on the durability decision. Branch is then OAuth-conformance complete short of the owner IdP
+  pick (SEC-001).

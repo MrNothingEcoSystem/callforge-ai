@@ -16,7 +16,9 @@
       "status": "accepted",
       "verdict": "ACCEPT WITH FOLLOW-UPS",
       "sha": "76bb06235e098904fae390acf48b11b1f57aa7d8",
-      "blockers": ["SRC-001"]
+      "blockers": [
+        "SRC-001"
+      ]
     },
     {
       "id": "M02",
@@ -84,31 +86,48 @@
       "id": "M04",
       "name": "UAE compliance and human approval",
       "status": "pending",
-      "blockers": ["M02", "M03", "EXT-002 legal review"]
+      "blockers": [
+        "M02",
+        "M03",
+        "EXT-002 legal review"
+      ]
     },
     {
       "id": "M05",
       "name": "Provider-neutral telephony architecture",
       "status": "pending",
-      "blockers": ["M03", "EXT-003 carrier authorization"]
+      "blockers": [
+        "M03",
+        "EXT-003 carrier authorization"
+      ]
     },
     {
       "id": "M06",
       "name": "Conversational voice intelligence",
       "status": "pending",
-      "blockers": ["M03", "M05", "EXT-005 voice credentials"]
+      "blockers": [
+        "M03",
+        "M05",
+        "EXT-005 voice credentials"
+      ]
     },
     {
       "id": "M07",
       "name": "Business workflow integrations",
       "status": "pending",
-      "blockers": ["M03", "EXT-006 CRM OAuth registrations"]
+      "blockers": [
+        "M03",
+        "EXT-006 CRM OAuth registrations"
+      ]
     },
     {
       "id": "M08",
       "name": "AgentRunMe business console",
       "status": "pending",
-      "blockers": ["M02", "M07"]
+      "blockers": [
+        "M02",
+        "M07"
+      ]
     },
     {
       "id": "M09",
@@ -174,49 +193,101 @@
           "review": "post-remediation read-only ACCEPT (edge-case probes, no over-normalization)"
         },
         "ci": "pass run 46701765090 on 2831bb7"
+      },
+      "dcr": {
+        "date": "2026-12-01",
+        "branch": "fix/m09-dcr",
+        "pr": 224,
+        "head": "ef40b82 (remediation head)",
+        "delivers": "RFC 7591 POST /oauth/register (redirect_uris 1-5, https or loopback http, no fragment; grant/response-type and auth-method validation; scope subset; 201 with client_id/_issued_at; client_secret_expires_at:0 for client_secret_post), per-client redirect+scope enforcement at authorize, constant-time client secret at token, discovery registration_endpoint + auth methods + scopes",
+        "constraint": "in-memory registry capped at 500, like the code store; implicit callforge-sim client only while SIMULATION_MODE!=='false'",
+        "open": "RFC 7592 management endpoint, CIMD, no restart durability, F5-F20 non-blocking review items",
+        "state": "draft, stacked on #223",
+        "tests": "164/164 x3",
+        "ci_to_follow": true,
+        "review": {
+          "date": "2026-12-01",
+          "verdict": "CHANGES-REQUESTED",
+          "head": "b0bc2ee",
+          "record": "management/M09_DCR_CLIENT_REGISTRATION_REVIEW.md",
+          "blocking_findings": 4,
+          "blocking": [
+            "F1 loopback port matching (RFC 8252 7.3)",
+            "F2 no-store missing on register/token",
+            "F3 client_secret_expires_at omitted",
+            "F4 sim client bypassed DCR entirely"
+          ],
+          "non_blocking": "F5-F20 recorded in the review record"
+        },
+        "remediation": {
+          "date": "2026-12-01",
+          "state": "F1-F4 fixed at ef40b82 plus null-body 400",
+          "tests": "164/164 x3",
+          "gates": "lint/typecheck/format clean"
+        }
       }
     },
     {
       "id": "M10",
       "name": "Commercial SaaS architecture",
       "status": "pending",
-      "blockers": ["M02", "M08", "EXT-007 billing approval"]
+      "blockers": [
+        "M02",
+        "M08",
+        "EXT-007 billing approval"
+      ]
     },
     {
       "id": "M11",
       "name": "Security, reliability and observability",
       "status": "pending",
-      "blockers": ["M01-M10"]
+      "blockers": [
+        "M01-M10"
+      ]
     },
     {
       "id": "M12",
       "name": "Release candidate and production readiness",
       "status": "pending",
-      "blockers": ["M11", "EXT-004 deployment approval"]
+      "blockers": [
+        "M11",
+        "EXT-004 deployment approval"
+      ]
     },
     {
       "id": "M13",
       "name": "ChatGPT plugin package",
       "status": "pending",
-      "blockers": ["M09", "M12"]
+      "blockers": [
+        "M09",
+        "M12"
+      ]
     },
     {
       "id": "M14",
       "name": "ChatGPT integration verification",
       "status": "pending",
-      "blockers": ["M13", "EXT-008 publisher verification"]
+      "blockers": [
+        "M13",
+        "EXT-008 publisher verification"
+      ]
     },
     {
       "id": "M15",
       "name": "Publication submission",
       "status": "pending",
-      "blockers": ["M14", "EXT-009 publication approval"]
+      "blockers": [
+        "M14",
+        "EXT-009 publication approval"
+      ]
     },
     {
       "id": "M16",
       "name": "Post-publication operations",
       "status": "pending",
-      "blockers": ["actual publication approval"]
+      "blockers": [
+        "actual publication approval"
+      ]
     }
   ],
   "external_gates": [
