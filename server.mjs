@@ -11,7 +11,13 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { parse } from 'url';
 import { initDatabase, getDatabase, closeStore } from './store.mjs';
 import { createAuditLogger } from './audit.mjs';
-import { createOAuthServer, ISSUER, AUDIENCE } from './oauth.mjs';
+import {
+  createOAuthServer,
+  ISSUER,
+  AUDIENCE,
+  protectedResourceMetadata,
+  resourceUrl,
+} from './oauth.mjs';
 import { receiveWebhook } from './workflow/webhookInbox.mjs';
 import { runRecovery } from './workflow/recovery.mjs';
 import { createDispatcher } from './workflow/dispatcher.mjs';
@@ -155,6 +161,17 @@ class CallforgeHttpServer {
       return;
     }
 
+    // RFC 9728 protected-resource metadata (M09): unauthenticated discovery.
+    if (
+      (path === '/.well-known/oauth-protected-resource' ||
+        path === '/.well-known/oauth-protected-resource/mcp') &&
+      method === 'GET'
+    ) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(protectedResourceMetadata()));
+      return;
+    }
+
     // Simulation endpoints (v0.2 only) — M02: authenticated + scoped
     if (SIMULATION_MODE) {
       if (path === '/simulate/call' && method === 'POST') {
@@ -236,17 +253,37 @@ class CallforgeHttpServer {
   guard(req, res, requiredScopes) {
     const auth = this.oauth.authenticate(req);
     if (!auth.valid) {
+      // RFC 6750 + RFC 9728: point the client at the metadata document.
+      res.setHeader('WWW-Authenticate', this.wwwAuthenticate());
       res.writeHead(auth.status, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: auth.error }));
       return null;
     }
     const check = this.oauth.authorizeScopes(auth.context, requiredScopes);
     if (!check.authorized) {
+      res.setHeader('WWW-Authenticate', this.wwwAuthenticate(requiredScopes));
       res.writeHead(check.status, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: check.error }));
       return null;
     }
     return auth.context;
+  }
+
+  /**
+   * RFC 9728 §5 challenge value: the metadata URL (when the deployment has a
+   * public origin) plus the least-privilege scope the caller should re-request.
+   */
+  wwwAuthenticate(scope) {
+    const resource = resourceUrl();
+    const params = [];
+    if (resource) {
+      const origin = new URL(resource).origin;
+      params.push(`resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"`);
+    }
+    if (scope) {
+      params.push(`scope="${scope.join(' ')}"`);
+    }
+    return params.length ? `Bearer ${params.join(', ')}` : 'Bearer';
   }
 
   /** M02: a client-supplied tenant_id must never widen the token tenant. */

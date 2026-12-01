@@ -92,7 +92,7 @@ G. Interop: MCP Inspector + ChatGPT custom connector + Codex, both protocol vers
 ## 8. Migration steps (M09 build order)
 
 1. Upgrade SDK, add Streamable HTTP transport alongside stdio (keep stdio for local dev).
-2. Swap M02 HS256 self-IdP → real IdP (or keep oauth.mjs behind flag for tests); add discovery docs, RFC8707 aud, DCR/CIMD.
+2. Swap M02 HS256 self-IdP → real IdP (or keep oauth.mjs behind flag for tests); ~~add discovery docs, RFC8707 aud~~ (done, cycle 249), DCR/CIMD.
 3. Remove tenant_id params; enforce token-derived context; delete create_dev_token from remote registry.
 4. Add annotations/securitySchemes/structured outputs; implement elicitation for C2.
 5. Edge rate limiting + Origin + header validation; conformance suite (§7) in CI; OpenAI app-review pass.

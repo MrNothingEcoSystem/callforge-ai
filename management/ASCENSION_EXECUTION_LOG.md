@@ -231,3 +231,60 @@
 - Resource use: ~30 min wall, ~70k tokens, no worktree, no background jobs, no paid calls.
   Remaining work unchanged: M09 completion waits on SEC-001 sign-off + the #220 merge; then §7B
   DCR/CIMD, discovery `iss`, F19 shim, §7G interop.
+
+## Cycle 249 — 2026-12-01T16:41-17:0xZ — M09 RFC 9728 protected resource + RFC 8707 audience binding
+
+- Sync: `git fetch`; `origin/main` `28c9040`; this branch was cut from the #222 tip `cd1aad0`
+  (remote-equal, clean) — one write lease, #217-#222 untouched.
+- Toolchain: Node v24.11.1 + pnpm 12.18.0 from the pinned scratch toolchain.
+- Selection: every recorded next-action is an owner gate, but M09 §7B still had unbuilt
+  discovery/audience work that does not need the SEC-001 issuer; cycles 246-248 left it as "after the
+  merges", so it was taken now, stacked, rather than idling.
+- Implementation: `GET /.well-known/oauth-protected-resource` and
+  `/.well-known/oauth-protected-resource/mcp` return RFC 9728 metadata (resource, authorization
+  servers, scopes, bearer method, documentation). `/oauth/authorize` accepts an RFC 8707 `resource`,
+  rejects one this server does not protect (`Unsupported resource`), and the token `aud` is the
+  resource instead of the opaque `callforge-api`. `validateAccessToken` accepts only the configured
+  audience set. 401s now carry `WWW-Authenticate: Bearer resource_metadata="…/oauth-protected-resource/mcp"`
+  and 403s add `scope="…"` (RFC 6750).
+- Compatibility: everything keys on `CALLFORGE_PUBLIC_URL`; unset → no resource URL, `aud` stays
+  `callforge-api`, and every pre-existing behaviour/test is unchanged.
+- Tests: 7 new (`tests/m09-resource.test.mjs`: no-origin fallback, origin derivation, both discovery
+  paths unauthenticated, unsupported resource 400, aud binding + cross-resource rejection, legacy aud
+  still valid, 401/403 challenge headers). Suite 146/146 x3. `tests/server.test.mjs` fake response
+  gained `setHeader` (real Node API the stub lacked).
+- Gates: lint, typecheck, format:check, audit (0 findings) clean.
+- Not done: DCR/CIMD, an `aud` echo in the authorize response, real IdP issuer (still `callforge`),
+  `resource_documentation` path is a placeholder (`/docs/mcp`), and MCP `/mcp` itself is on #192.
+- Nothing merged, deployed, activated, spent or published.
+- Resource use: ~23 min wall, ~80k tokens, one branch, no worktree, no background jobs, no paid calls.
+- Review: read-only probes P1-P7 in a detached worktree at `6335b8e` (legacy audit token accepted,
+  resource-bound token accepted, forged foreign `aud` 401, unauthenticated discovery 200, metadata
+  secret-free) — **ACCEPT**, no blocking finding; F1 trailing-slash rejection, F2 host-case rejection,
+  F3 no `aud` echo at authorize are non-blocking (`management/M09_RFC8707_RESOURCE_REVIEW.md`).
+- Heads: `6335b8e` (code + ledger), `e139bef` (cycle docs); PR #223 (draft, stacked on #222).
+
+## Cycle 250 — M09 F1/F2/F3 remediation (PR #223, same branch)
+
+- Scope: the three non-blocking findings from the #223 review, taken before DCR/CIMD as recorded.
+- `canonicalResourceUrl()` (exported, `oauth.mjs`) reduces an asserted `resource` to lowercased origin +
+  path with trailing slashes collapsed and query/fragment dropped; authorize compares the canonical form
+  against `acceptedAudiences()`, stores it on the code record, and the token `aud` therefore always
+  matches the canonical resource. Non-http/malformed assertions still 400; the bare origin stays 400
+  because it is not the protected resource path.
+- The authorize response now echoes `resource` (canonical, `null` when unasserted) so a client can see
+  the binding before exchange (F3).
+- Tests: 3 new in `tests/m09-resource.test.mjs` (trailing slash + uppercase host accepted end-to-end with
+  canonical `aud`; non-http and bare origin rejected; unit coverage incl. default-port and query/fragment
+  stripping). Suite 149/149 x3, lint, typecheck, format, `pnpm audit --audit-level=high` clean.
+- Not done: DCR/CIMD (§7B) — next; real IdP issuer (SEC-001); `/docs/mcp` still a placeholder.
+- Nothing merged, deployed, activated, spent or published.
+- Resource use: ~14 min wall, ~45k tokens, one branch, no worktrees, no background jobs, no paid calls.
+- Telegram: not sent — last digest 2026-12-01T12:30Z, next window opens 18:30Z; this is a review-finding fix,
+  not a milestone acceptance. No gate changed.
+- Remaining work estimate unchanged for the branch: DCR/CIMD plus the aud-set on authorize-response
+  documentation is ~1 cycle; the branch is then feature-complete for M09 OAuth conformance short of the
+  owner IdP decision.
+- Verification: read-only edge-case probes in a detached worktree at `2831bb7` (slash and double-slash
+  accepted, uppercase host accepted, whitespace trimmed; http scheme, non-default port, extra path and
+  uppercase path still rejected) — ACCEPT, no over-normalization. CI `verify` PASS run 46701765090.

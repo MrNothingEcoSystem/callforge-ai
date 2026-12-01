@@ -28,6 +28,74 @@ export const ROLES = {
 
 const ALL_SCOPES = new Set(Object.values(ROLES).flat());
 
+/**
+ * M09/RFC 9728: the canonical protected resource. Only a deployment that
+ * publishes its public origin can name a resource URL at all; without it the
+ * token audience stays the opaque `callforge-api` identifier (v0.2 behaviour).
+ */
+function publicOrigin() {
+  const raw = process.env.CALLFORGE_PUBLIC_URL;
+  if (!raw) {
+    return null;
+  }
+  try {
+    return new URL(raw).origin;
+  } catch {
+    return null;
+  }
+}
+
+export function resourceUrl() {
+  const origin = publicOrigin();
+  return origin ? `${origin}/mcp` : null;
+}
+
+/**
+ * M09 review F1/F2: canonicalize an asserted resource to its origin+path so a
+ * trailing slash or a differently-cased host compares and stores equal to the
+ * canonical resource. The URL parser lowercases the host and drops default
+ * ports; query and fragment are not part of a resource indicator.
+ */
+export function canonicalResourceUrl(raw) {
+  if (typeof raw !== 'string' || raw.trim() === '') {
+    return null;
+  }
+  let url;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+    return null;
+  }
+  const path = url.pathname.replace(/\/+$/, '');
+  return `${url.origin}${path}`;
+}
+
+/** Audiences a token may legitimately carry (RFC 8707: the resource replaces aud). */
+export function acceptedAudiences() {
+  const audiences = new Set([AUDIENCE]);
+  const resource = resourceUrl();
+  if (resource) {
+    audiences.add(resource);
+  }
+  return audiences;
+}
+
+/** RFC 9728 protected-resource metadata document (served unauthenticated). */
+export function protectedResourceMetadata() {
+  const resource = resourceUrl();
+  const origin = publicOrigin();
+  return {
+    resource: resource || AUDIENCE,
+    authorization_servers: [ISSUER],
+    scopes_supported: [...ALL_SCOPES],
+    bearer_methods_supported: ['header'],
+    ...(origin ? { resource_documentation: `${origin}/docs/mcp` } : {}),
+  };
+}
+
 function tokenSecret() {
   // Fail closed: never fall back to a hardcoded secret (M02 audit F1).
   const secret = process.env.CALLFORGE_TOKEN_SECRET;
@@ -91,7 +159,7 @@ export function validateAccessToken(token, nowSeconds = Math.floor(Date.now() / 
   if (claims.iss !== ISSUER) {
     return { valid: false, error: 'Invalid issuer' };
   }
-  if (claims.aud !== AUDIENCE) {
+  if (!acceptedAudiences().has(claims.aud)) {
     return { valid: false, error: 'Invalid audience' };
   }
   if (typeof claims.exp !== 'number' || claims.exp <= nowSeconds) {
@@ -131,6 +199,7 @@ export function createOAuthServer() {
       client_id = 'callforge-sim',
       role = 'operator',
       scope,
+      resource,
       code_challenge,
       code_challenge_method = 'S256',
     }) {
@@ -145,6 +214,15 @@ export function createOAuthServer() {
       }
       if (code_challenge_method !== 'S256') {
         return { error: 'Only S256 code_challenge_method supported' };
+      }
+      // RFC 8707: an asserted resource must be one this server actually protects,
+      // compared in canonical form so trailing slashes and host case do not 400.
+      const canonicalResource = resource === undefined ? null : canonicalResourceUrl(resource);
+      if (resource !== undefined && canonicalResource === null) {
+        return { error: `Unsupported resource: ${resource}` };
+      }
+      if (canonicalResource !== null && !acceptedAudiences().has(canonicalResource)) {
+        return { error: `Unsupported resource: ${resource}` };
       }
       const requested = Array.isArray(scope) ? scope : ['read'];
       if (requested.some(s => !ALL_SCOPES.has(s))) {
@@ -162,11 +240,12 @@ export function createOAuthServer() {
         client_id,
         role,
         scope: granted,
+        resource: canonicalResource,
         code_challenge,
         expires_at: Date.now() + CODE_TTL_MS,
         used: false,
       });
-      return { code, expires_in: CODE_TTL_MS / 1000 };
+      return { code, expires_in: CODE_TTL_MS / 1000, resource: canonicalResource };
     },
 
     /** Token endpoint: exchange code + verifier for a signed access token. */
@@ -205,7 +284,7 @@ export function createOAuthServer() {
       const now = Math.floor(Date.now() / 1000);
       const access_token = sign({
         iss: ISSUER,
-        aud: AUDIENCE,
+        aud: record.resource || AUDIENCE,
         sub: record.tenant_id,
         tenant_id: record.tenant_id,
         role: record.role,

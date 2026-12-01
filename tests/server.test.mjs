@@ -19,6 +19,10 @@ function createResponse() {
   return {
     statusCode: null,
     body: '',
+    headers: {},
+    setHeader(name, value) {
+      this.headers[name] = value;
+    },
     writeHead(statusCode) {
       this.statusCode = statusCode;
     },

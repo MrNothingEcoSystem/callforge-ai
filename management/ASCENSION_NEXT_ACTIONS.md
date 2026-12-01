@@ -141,3 +141,36 @@ Next, in priority order:
    renumber.
 3. Owner: archival policy (#222 F1), TECH-004 direction (#216/#196), SEC-001 issuer for #212.
 4. After #220 merges, rebase #192 onto the merged token surface and take the better-sqlite3 12 bump.
+
+## Cycle 249 — M09 RFC 9728/8707 resource binding (stacked draft)
+
+`fix/m09-rfc8707-resource` (`6335b8e`, draft PR #223, stacked on #222) adds the protected-resource metadata document, RFC 8707
+`resource` on authorize with token `aud` bound to it, audience-set validation and RFC 6750 challenges;
+suite 146/146 x3, gates clean. Behaviour only changes when `CALLFORGE_PUBLIC_URL` is set.
+
+Next, in priority order:
+
+1. Owner merge decision, in order: #217, #219, #220, #221, #222, then this branch (retarget each as its
+   parent lands).
+2. F1/F2 follow-up (normalize the asserted resource to its canonical origin+path before comparison
+   and storage, so trailing slashes and host case stop 400ing), then DCR/CIMD (§7B) — the last unbuilt
+   OAuth conformance item before the real IdP swap. Review: `management/M09_RFC8707_RESOURCE_REVIEW.md`
+   (ACCEPT, F1-F3 non-blocking).
+3. Owner: M02 IdP pick for SEC-001 step 2 (also fixes the `callforge` opaque issuer).
+4. Owner: archival policy (#222 F1); TECH-004 direction.
+
+## Cycle 250 — #223 review F1/F2/F3 remediated
+
+Canonicalization of the asserted `resource` (lowercased origin + path, trailing slash collapsed,
+query/fragment dropped) for both comparison and storage; the bare origin and non-http schemes still 400;
+`resource` is echoed at authorize. Suite 149/149 x3, gates clean, `management/M09_RFC8707_RESOURCE_REVIEW.md`
+carries the remediation record.
+
+Next, in priority order:
+
+1. Owner merge decision unchanged: #217, #219, #220, #221, #222, then #223, retargeting each as its
+   parent lands.
+2. DCR (§7B) — the last unbuilt OAuth conformance item; after it the branch is feature-complete short
+   of the owner IdP pick. Also take the `WWW-Authenticate` origin derivation note only if DCR needs it.
+3. Owner: M02 IdP pick for SEC-001 step 2 (fixes the opaque `callforge` issuer).
+4. Owner: archival policy (#222 F1); TECH-004 direction.
