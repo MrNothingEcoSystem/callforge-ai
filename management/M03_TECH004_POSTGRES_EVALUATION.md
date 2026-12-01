@@ -70,7 +70,7 @@ Concrete dialect work, itemised:
 10. `TEXT '{}'` JSON columns could become `jsonb` with GIN indexes — optional, and only after
     payload query shapes exist; no code today calls SQLite JSON functions.
 
-Rough size: ~1,450 lines across `store.mjs`, `workflow/`, `audit.mjs`; the sync→async conversion
+Rough size: ~1,140 lines across `store.mjs`, `workflow/`, `audit.mjs`; the sync→async conversion
 plus the two-impl conformance suite is a multi-session increment (estimate 3-5 focused sessions),
 largest single piece being the async transaction wrapper and audit-lock ordering.
 
