@@ -406,14 +406,16 @@ class CallforgeHttpServer {
     try {
       body = await readJsonBody(req);
     } catch (err) {
-      void this.auditRegisterFailure(req, err.oauthError || 'invalid_request', err.message);
+      void this.auditRegisterFailure(req, err.oauthError || 'invalid_request', err.message).catch(
+        () => {},
+      );
       sendOAuthError(res, err);
       return;
     }
     const result = this.oauth.registerClient(body, { remoteAddress: clientAddress(req) });
     if (result.error) {
       // F16: a rejected or capped registration must leave a trail.
-      void this.auditRegisterFailure(req, result.error, result.error_description);
+      void this.auditRegisterFailure(req, result.error, result.error_description).catch(() => {});
       sendOAuthError(res, result);
       return;
     }

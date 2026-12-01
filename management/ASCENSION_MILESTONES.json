@@ -2,7 +2,7 @@
   "program": "CALLFORGE OMEGA \u2014 Project Ascension",
   "directive_version": "1.0",
   "canonical_repository": "MrNothingEcoSystem/callforge-ai",
-  "updated_at": "2026-12-01T17:33:00Z",
+  "updated_at": "2026-12-01T19:00:00Z",
   "milestones": [
     {
       "id": "M00",
@@ -206,6 +206,30 @@
           "gates": "lint/typecheck/format clean"
         },
         "ci": "pass run 46710845036 on 083fd91"
+      },
+      "hardening": {
+        "date": "2026-12-01",
+        "branch": "fix/m09-dcr-hardening",
+        "pr": 225,
+        "head": "5c98774 (reviewed) + f231c4d/audit-catch (docs tip)",
+        "scope": "F5,F6,F7,F9,F12,F16,F17,F19,F20 plus B1-B4 and review non-blocking 1-7,10",
+        "tests": "178/178 x3",
+        "gates": "eslint/tsc/prettier/audit clean",
+        "review": {
+          "date": "2026-12-01",
+          "verdict": "CHANGES-REQUESTED then ACCEPT",
+          "heads": ["d9d5a18", "5c98774"],
+          "blocking_findings": 4,
+          "blocking": [
+            "B1 TTL eviction re-opened the F4 sim exemption",
+            "B2 authorize body errors 500/hang",
+            "B3 rate-limit key ignored the proxy hop",
+            "B4 registerWindows grew unbounded"
+          ],
+          "record": "management/M09_DCR_HARDENING_REVIEW.md"
+        },
+        "residuals": "lazy window-map purge (bounded by distinct sources, no dedicated test); RFC 7592/CIMD/durability still open",
+        "state": "draft, stacked on #224"
       }
     },
     {

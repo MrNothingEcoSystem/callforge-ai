@@ -325,3 +325,34 @@
 - Remaining work estimate: F5-F7/F19 hardening ~1 cycle; F8-F20 details ~1 cycle; 7592+CIMD ~1 cycle
   gated on the durability decision. Branch is then OAuth-conformance complete short of the owner IdP
   pick (SEC-001).
+
+## Cycle 252 — M09 DCR hardening (PR #225), review B1-B4 remediated
+
+- Scope: the F5/F6/F7/F19 hardening next-action plus the adjacent cheap findings F9 (malformed JSON),
+  F12, F16, F17, F20. New branch stacked on #224, one write lease.
+- Delivered: 24 h registration TTL with lazy eviction and an `everRegistered` latch (F5, and B1 keeps
+  the F4 sim exemption closed); per-source 100/60 s sliding window returning 429 + `Retry-After`, keyed
+  on a trusted `X-Forwarded-For` hop only when `CALLFORGE_TRUST_PROXY=true` (B3), map entries purged on
+  age-out (B4); 64 KB body cap 413 and 2048-char redirect cap (F6); RFC 6749 §5.2 codes with `no-store`
+  (F7), `invalid_client` 401; malformed JSON 400 on all three body endpoints (F9, plus the B2 authorize
+  regression); empty array rejection (F12); rejected registrations audited fire-and-forget (F16);
+  405 + `Allow: POST` (F17); bad secret no longer burns the code (F19); dedupe before the 1-5 bound (F20).
+- Tests: 14 new in `tests/m09-dcr.test.mjs` (B1 unit, B2 authorize/token 400+413, B3 trusted vs
+  untrusted keying, dedupe-before-bound, TTL expiry via a short-TTL server, 429 + Retry-After, 405,
+  audit row). Suite 178/178 x3, eslint, tsc, prettier clean, `pnpm audit --prod` 0 findings.
+- Independent review (separate read-only Hermes session, detached worktree; Codex CLI still 401
+  `token_expired`): CHANGES-REQUESTED at `d9d5a18` on B1-B4, remediated at `96f00f6`; second pass at
+  `5c98774` ACCEPT. Both residuals fixed at the docs tip (lazy window purge documented; audit `.catch`).
+  Record `management/M09_DCR_HARDENING_REVIEW.md`.
+- Heads: `d9d5a18` (hardening), `96f00f6` (B1-B4), `5c98774` (worktree ignore), tip `f231c4d` (docs).
+  PR #225 (draft, stacked on #224).
+- Not done: body accumulation still decodes per chunk (multi-byte splits can inflate the cap), no
+  `/oauth/token` rate limit or per-code attempt counter, 503 capacity path untested, F8/F10/F11/F13/F14/
+  F15/F18, RFC 7592/CIMD/durability.
+- Nothing merged, deployed, activated, spent or published.
+- Resource use: ~24 min wall (over the 20-min bound by the two review passes), ~120k tokens, one branch,
+  two read-only reviewer sessions, no paid calls.
+- Telegram: digest sent (window opened 18:30Z, last digest 12:30Z).
+- Remaining work estimate: body-buffer fix + F8/F10/F11/F13/F14/F15 + capacity test ~1 cycle; RFC 7592/
+  CIMD ~1 cycle gated on the durability decision. The branch is OAuth-conformance complete short of
+  those and the owner IdP pick.

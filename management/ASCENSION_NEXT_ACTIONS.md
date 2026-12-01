@@ -196,3 +196,25 @@ Next, in priority order:
    on durability, since the registry is in-memory.
 4. Owner: M02 IdP pick for SEC-001 step 2 (also settles whether this AS survives at all in prod).
 5. Owner: archival policy (#222 F1); TECH-004 direction.
+
+## Cycle 252 — DCR hardening (draft PR #225), review B1-B4 remediated
+
+`fix/m09-dcr-hardening` (draft PR #225, stacked on #224) closes F5, F6, F7, F9, F12, F16, F17, F19
+and F20 from the #224 review: 24 h registration TTL + lazy eviction with an `everRegistered` latch so
+the F4 sim exemption cannot come back, per-source 100/60 s sliding window (429 + `Retry-After`,
+opt-in `X-Forwarded-For` keying via `CALLFORGE_TRUST_PROXY`), 64 KB body cap, 2048-char redirect cap,
+RFC 6749 §5.2 error codes with `no-store`, 400 on malformed JSON, empty grant/response-type arrays
+rejected, dedupe before the 1-5 bound, 405 on the wrong method, rejected registrations audited.
+Independent read-only review: CHANGES-REQUESTED at `d9d5a18` on four blockers (B1 sim re-exemption via
+eviction, B2 authorize 500/hang, B3 proxy-blind limiter key, B4 unbounded window map), all fixed at
+`96f00f6`; second pass ACCEPT, both residuals closed. Suite 178/178 x3, lint/tsc/format/audit clean.
+Record: `management/M09_DCR_HARDENING_REVIEW.md`. Codex CLI remains unusable (expired token).
+
+Next, in priority order:
+
+1. Owner merge decision unchanged: #217, #219, #220, #221, #222, #223, #224, then #225.
+2. Body buffering: accumulate `Buffer`s and decode once (multi-byte split can inflate the cap and
+   corrupt non-ASCII `client_name`). Then F8/F10/F11/F13/F14/F15 and a 503 capacity test.
+3. RFC 7592 management + CIMD + registry durability — all three need the durability decision first.
+4. Owner: M02 IdP pick for SEC-001 step 2 (settles whether this AS survives at all in prod).
+5. Owner: archival policy (#222 F1); TECH-004 direction; restore a working Codex login.
