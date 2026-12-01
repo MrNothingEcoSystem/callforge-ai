@@ -20,13 +20,16 @@ the dispatcher cycle before commit.
 ## Verdict: ACCEPT, no blocking finding
 
 Gates: `pnpm test` 139/139 x3, `pnpm lint`, `pnpm typecheck`, `pnpm format:check`, `pnpm audit` (0).
-Pre-fix discrimination: 5 of the 7 new tests fail without `audit.mjs` changes (truncated anchor,
-tenant anchor, checkpoint scoping, reseal, global-only isolation).
+Probe pass in a detached worktree (7 adversarial cases): global truncated verify anchors, tenant slice
+anchors from its own checkpoint and from a matching global checkpoint, a foreign tenant's slice stays
+valid, a post-anchor event tamper is caught, a checkpoint-row tamper invalidates the checkpoint chain
+and drops back to a reported break.
 
 ## Non-blocking findings
 
-- F1: a checkpoint only explains a boundary taken exactly at its head; archiving must checkpoint the
-  boundary it is about to create. A checkpoint policy/driver is not built here (owner archival policy
+- F1: a checkpoint only explains a boundary taken exactly at its head (probe P4: checkpointing *after*
+  deleting leaves the new boundary unexplained and correctly reports a break). Archiving must
+  checkpoint the boundary it is about to create; that driver belongs to the owner archival policy. A checkpoint policy/driver is not built here (owner archival policy
   still open).
 - F2: `audit_events` remains in `RETENTION_PROTECTED`; nothing is deleted automatically yet.
 - F3: full verify with a checkpoint reports the archived range as trusted, not re-hashed — a checkpoint

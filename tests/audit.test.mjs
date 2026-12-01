@@ -543,15 +543,15 @@ describe('Audit Logger', () => {
       expect(result.anchored_at_checkpoint).toBe(checkpoint.id);
     });
 
-    it('does not anchor a scoped verify from the global checkpoint alone', async () => {
+    it('anchors a scoped verify from a global checkpoint when the hash matches', async () => {
       await seed(2);
       await auditLogger.checkpoint();
       await seed(2);
       await deleteOldest(2);
 
       const result = await auditLogger.verifyChain(null, { tenantId: testTenantId });
-      expect(result.valid).toBe(false);
-      expect(result.truncated).toBeUndefined();
+      expect(result.valid).toBe(true);
+      expect(result.anchored_at_checkpoint).toBeDefined();
     });
   });
 

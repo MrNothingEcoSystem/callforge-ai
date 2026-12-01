@@ -109,19 +109,27 @@ async function findArchivalCheckpoint(db, tenantId, previousHash, beforeRowid) {
   if (!previousHash || previousHash === GENESIS_HASH) {
     return null;
   }
-  const scope = checkpointScope(tenantId);
-  const row = db
-    .prepare(
-      `SELECT * FROM audit_checkpoints WHERE ${scope.where}
-         AND chain_head_hash = ? AND chain_head_rowid < ?
-       ORDER BY rowid DESC LIMIT 1`,
-    )
-    .get(...scope.params, previousHash, beforeRowid);
-  if (!row) {
-    return null;
+  // Prefer a checkpoint of the same scope; a global checkpoint also anchors a
+  // tenant slice, because the match is on the global chain head hash.
+  const scopes = tenantId ? [tenantId, null] : [null];
+  for (const scope of scopes) {
+    const where = checkpointScope(scope);
+    const row = db
+      .prepare(
+        `SELECT * FROM audit_checkpoints WHERE ${where.where}
+           AND chain_head_hash = ? AND chain_head_rowid < ?
+         ORDER BY rowid DESC LIMIT 1`,
+      )
+      .get(...where.params, previousHash, beforeRowid);
+    if (!row) {
+      continue;
+    }
+    const chain = await verifyCheckpointChain(db, scope, row.rowid);
+    if (chain.valid) {
+      return row;
+    }
   }
-  const chain = await verifyCheckpointChain(db, tenantId, row.rowid);
-  return chain.valid ? row : null;
+  return null;
 }
 
 export function createAuditLogger() {
