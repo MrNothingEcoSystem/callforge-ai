@@ -134,8 +134,7 @@
   wrapper over all 11 tools, real `requireScopes()` in `auth.mjs`, `tests/tool-authz.test.mjs`.
 - Review (read-only) found `access_audit_log`'s optional `tenant_id` still produced a global read. Fixed
   in `1f47e38` via `TENANT_DEFAULTED_TOOLS` + test; recorded in `management/M01_ISSUE8_TOOL_AUTHZ_REVIEW.md`.
-- Gates: 124/124 x3, lint, typecheck, prettier, audit clean; CI `verify` PASS at `d0fab77` (run
-  46664715538) and at docs head `ca7a0af` (run 46665136574). Commits `d0fab77`, `1f47e38`, `ca7a0af`; draft PR #220.
+- Gates: 124/124 x3, lint, typecheck, prettier, audit clean; CI `verify` PASS at `d0fab77` (run 46664715538) and at docs head `ca7a0af` (run 46665136574). Commits `d0fab77`, `1f47e38`, `ca7a0af`; draft PR #220.
 - Remaining from this track: `verify_chain` is still a single global chain; `tenant_id` still in schemas;
   real IdP is the SEC-001 owner gate. Estimates unchanged: M09 build ~3-4 cycles after transport work.
 - Nothing merged, deployed, activated, spent or published. Telegram: not sent — last digest
