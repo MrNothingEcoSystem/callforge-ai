@@ -9,3 +9,6 @@ coverage/
 .env.*
 !.env.example
 .DS_Store
+
+# read-only review worktrees (cycle-local, never committed)
+.review-*/
