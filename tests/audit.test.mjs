@@ -9,6 +9,7 @@ import {
   getDatabase,
   closeStore,
   generateId,
+  hashEventAsync,
   setTestDatabasePath,
 } from '../store.mjs';
 import { createAuditLogger } from '../audit.mjs';
@@ -225,6 +226,71 @@ describe('Audit Logger', () => {
     const verification = await auditLogger.verifyChain(second.id);
     expect(verification.valid).toBe(false);
     expect(verification.errors.length).toBeGreaterThan(0);
+  });
+
+  it('should not accept a forged zeros previous_hash as a genesis row on partial verify', async () => {
+    await auditLogger.log({ event_type: 'forge_1', actor_type: 'system', action: 'test' });
+    const forged = await auditLogger.log({
+      event_type: 'forge_2',
+      actor_type: 'system',
+      action: 'test',
+    });
+    await auditLogger.log({ event_type: 'forge_3', actor_type: 'system', action: 'test' });
+
+    // Re-seal the row as if it were genesis (zeros previous_hash) and re-seal the whole
+    // suffix behind it, so every event hash is self-consistent and only the anchor's
+    // link to its real predecessor can catch the forgery.
+    const db = getDatabase();
+    const zeros = '0'.repeat(64);
+    const anchorRow = db.prepare('SELECT rowid FROM audit_events WHERE id = ?').get(forged.id);
+    const suffix = db
+      .prepare('SELECT * FROM audit_events WHERE rowid >= ? ORDER BY rowid ASC')
+      .all(anchorRow.rowid);
+
+    let previousHash = zeros;
+    for (const row of suffix) {
+      const resealed = {
+        id: row.id,
+        tenant_id: row.tenant_id,
+        event_type: row.event_type,
+        actor_type: row.actor_type,
+        actor_id: row.actor_id,
+        action: row.action,
+        resource_type: row.resource_type,
+        resource_id: row.resource_id,
+        payload: JSON.parse(row.payload || '{}'),
+        previous_hash: previousHash,
+        created_at: row.created_at,
+      };
+      previousHash = await hashEventAsync(resealed);
+      db.prepare('UPDATE audit_events SET previous_hash = ?, event_hash = ? WHERE id = ?').run(
+        resealed.previous_hash,
+        previousHash,
+        row.id,
+      );
+    }
+
+    const partial = await auditLogger.verifyChain(forged.id);
+    expect(partial.valid).toBe(false);
+    expect(partial.errors).toEqual(
+      expect.arrayContaining([expect.objectContaining({ error: 'Hash chain broken' })]),
+    );
+
+    const full = await auditLogger.verifyChain();
+    expect(full.valid).toBe(false);
+  });
+
+  it('should still accept a genuine genesis anchor on partial verify', async () => {
+    const first = await auditLogger.log({
+      event_type: 'genesis_ok_1',
+      actor_type: 'system',
+      action: 'test',
+    });
+    await auditLogger.log({ event_type: 'genesis_ok_2', actor_type: 'system', action: 'test' });
+
+    const verification = await auditLogger.verifyChain(first.id);
+    expect(verification.valid).toBe(true);
+    expect(verification.errors).toHaveLength(0);
   });
 
   it('should reject an unknown fromEventId', async () => {

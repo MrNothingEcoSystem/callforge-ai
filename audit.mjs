@@ -25,6 +25,26 @@ async function getChainHead() {
   }
 }
 
+// Single source of truth for the fields covered by the event hash. log() and
+// verifyChain() must hash the same field set: a duplicated list means adding an
+// audit column to one site silently breaks verification of the other.
+function hashableEvent(row) {
+  return {
+    id: row.id,
+    tenant_id: row.tenant_id,
+    event_type: row.event_type,
+    actor_type: row.actor_type,
+    actor_id: row.actor_id,
+    action: row.action,
+    resource_type: row.resource_type,
+    resource_id: row.resource_id,
+    payload:
+      typeof row.payload === 'string' ? JSON.parse(row.payload || '{}') : (row.payload ?? {}),
+    previous_hash: row.previous_hash,
+    created_at: row.created_at,
+  };
+}
+
 export function createAuditLogger() {
   let currentHead = null;
 
@@ -52,7 +72,7 @@ export function createAuditLogger() {
           created_at: entry.created_at || nowISO(),
         };
 
-        const eventHash = await hashEventAsync(event);
+        const eventHash = await hashEventAsync(hashableEvent(event));
         event.event_hash = eventHash;
 
         db.prepare(
@@ -94,6 +114,11 @@ export function createAuditLogger() {
       // must be seeded from the real predecessor row, otherwise every mid-chain start
       // reports a spurious "Hash chain broken" on the first checked event.
       let previousHash = '0'.repeat(64);
+      // A genesis skip is only legitimate where the first checked row really is the
+      // chain origin: always true for a full verify, and for a partial verify only
+      // when the anchor genuinely has no predecessor. Otherwise a mid-chain row
+      // forged with a zeros previous_hash would be skipped instead of checked.
+      let atChainStart = !fromEventId;
       let events;
 
       if (fromEventId) {
@@ -111,6 +136,8 @@ export function createAuditLogger() {
           .get(anchor.rowid);
         if (predecessor) {
           previousHash = predecessor.event_hash;
+        } else {
+          atChainStart = true;
         }
       } else {
         events = db.prepare('SELECT * FROM audit_events ORDER BY rowid ASC').all();
@@ -121,19 +148,7 @@ export function createAuditLogger() {
 
       for (const event of events) {
         // Verify event hash for all events
-        const computedHash = await hashEventAsync({
-          id: event.id,
-          tenant_id: event.tenant_id,
-          event_type: event.event_type,
-          actor_type: event.actor_type,
-          actor_id: event.actor_id,
-          action: event.action,
-          resource_type: event.resource_type,
-          resource_id: event.resource_id,
-          payload: JSON.parse(event.payload || '{}'),
-          previous_hash: event.previous_hash,
-          created_at: event.created_at,
-        });
+        const computedHash = await hashEventAsync(hashableEvent(event));
 
         if (computedHash !== event.event_hash) {
           valid = false;
@@ -145,11 +160,13 @@ export function createAuditLogger() {
           });
         }
 
-        // Skip genesis previous_hash check (first event with previous_hash = '0'.repeat(64))
-        if (event.id === events[0]?.id && event.previous_hash === '0'.repeat(64)) {
+        // Skip the predecessor check only for a genuine genesis row at the chain origin.
+        if (atChainStart && event.id === events[0]?.id && event.previous_hash === '0'.repeat(64)) {
           previousHash = event.event_hash;
+          atChainStart = false;
           continue;
         }
+        atChainStart = false;
 
         // Verify previous hash link
         if (event.previous_hash !== previousHash) {
