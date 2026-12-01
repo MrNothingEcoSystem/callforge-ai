@@ -187,59 +187,88 @@ const MAX_REDIRECT_URI_LENGTH = 2048;
 const REGISTER_RATE_WINDOW_MS = 60 * 1000;
 const REGISTER_RATE_MAX = 100;
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+// RFC 8252 §7.1: reverse-DNS scheme, e.g. com.example.app — a dot is required.
+const PRIVATE_USE_SCHEME = /^[a-z][a-z0-9+.-]*\.[a-z0-9.-]+$/;
 
 /**
  * RFC 7591 §2 redirect URI rules: absolute, no fragment, https unless the host
- * is a loopback address (RFC 8252 §7.3 native-app redirect).
+ * is a loopback address (RFC 8252 §7.3 native-app redirect), plus RFC 8252 §7.1
+ * private-use scheme redirects for native apps (`com.example.app:/cb`).
+ *
+ * Returns the canonical form to store, or null when the URI is unusable. A raw
+ * trailing `#` is rejected: it parses to an empty hash, so keeping it would only
+ * store a spelling that can never be matched again.
  */
-function validRedirectUri(raw) {
-  if (typeof raw !== 'string' || raw === '') {
-    return false;
+function normalizeRedirectUri(raw) {
+  if (typeof raw !== 'string') {
+    return null;
+  }
+  const trimmed = raw.trim();
+  if (trimmed === '' || trimmed.length > MAX_REDIRECT_URI_LENGTH || trimmed.endsWith('#')) {
+    return null;
   }
   let url;
   try {
-    url = new URL(raw);
+    url = new URL(trimmed);
   } catch {
-    return false;
+    return null;
   }
   if (url.hash) {
-    return false;
+    return null;
   }
-  if (url.protocol === 'https:') {
-    return true;
+  if (url.protocol === 'https:' || url.protocol === 'http:') {
+    if (!url.hostname) {
+      return null;
+    }
+    if (url.protocol === 'http:' && !LOOPBACK_HOSTS.has(url.hostname)) {
+      return null;
+    }
+    // Host case and default ports are already collapsed by the parser.
+    return url.href;
   }
-  return url.protocol === 'http:' && LOOPBACK_HOSTS.has(url.hostname);
+  // RFC 8252 §7.1: a private-use scheme is reverse-DNS named, carries its
+  // discriminating path directly and has no authority component.
+  const scheme = url.protocol.slice(0, -1);
+  if (!PRIVATE_USE_SCHEME.test(scheme) || url.hostname || url.pathname === '') {
+    return null;
+  }
+  return url.href;
 }
 
 /**
  * RFC 8252 §7.3: authorization servers MUST allow any port on a loopback
  * redirect at request time, so loopback URIs compare on scheme/host/path only.
- * Everything else compares exactly, in URL-normalized form (host case and
- * default ports already collapsed by the parser).
+ * Everything else (including private-use schemes) compares exactly on the
+ * normalized form stored at registration.
  */
 function sameRedirectUri(registered, presented) {
+  const b = normalizeRedirectUri(presented);
+  if (b === null) {
+    return false;
+  }
   let a;
-  let b;
+  let parsedB;
   try {
     a = new URL(registered);
-    b = new URL(presented);
+    parsedB = new URL(b);
   } catch {
     return false;
   }
-  a.hash = '';
-  b.hash = '';
-  if (
-    a.protocol !== b.protocol ||
-    a.hostname !== b.hostname ||
-    a.pathname !== b.pathname ||
-    a.search !== b.search
-  ) {
+  if (a.protocol !== parsedB.protocol) {
     return false;
   }
   if (a.protocol === 'http:' && LOOPBACK_HOSTS.has(a.hostname)) {
-    return true;
+    return a.hostname === parsedB.hostname && a.pathname === parsedB.pathname;
   }
-  return a.port === b.port;
+  if (a.protocol !== 'https:') {
+    return a.pathname === parsedB.pathname && a.search === parsedB.search;
+  }
+  return (
+    a.hostname === parsedB.hostname &&
+    a.pathname === parsedB.pathname &&
+    a.search === parsedB.search &&
+    a.port === parsedB.port
+  );
 }
 
 function normalizeScopeInput(scope) {
@@ -333,27 +362,24 @@ export function createOAuthServer(options = {}) {
           error_description: 'Too many client registration requests; retry later',
         };
       }
-      const redirectUris = Array.isArray(input.redirect_uris)
-        ? [...new Set(input.redirect_uris)]
-        : input.redirect_uris;
-      if (!Array.isArray(redirectUris) || redirectUris.length === 0 || redirectUris.length > 5) {
-        return {
-          error: 'invalid_redirect_uri',
-          error_description: 'redirect_uris must contain 1-5 absolute URIs',
-        };
-      }
-      if (
-        !redirectUris.every(
-          uri =>
-            typeof uri === 'string' &&
-            uri.length <= MAX_REDIRECT_URI_LENGTH &&
-            validRedirectUri(uri),
-        )
-      ) {
+      const normalizedUris = Array.isArray(input.redirect_uris)
+        ? input.redirect_uris.map(normalizeRedirectUri)
+        : null;
+      if (!normalizedUris || normalizedUris.some(uri => uri === null)) {
         return {
           error: 'invalid_redirect_uri',
           error_description:
-            'Each redirect_uri must be absolute https (http only on loopback), carry no fragment, and be at most 2048 characters',
+            'redirect_uris must contain 1-5 absolute URIs: https (http only on loopback), a reverse-DNS private-use scheme, no fragment, at most 2048 characters each',
+        };
+      }
+      // Store the canonical form so host case, default ports and a private-use
+      // scheme's exact spelling cannot drift between registration and authorize.
+      // Dedupe before the 1-5 bound so repeats of one URI do not spend the budget.
+      const redirectUris = [...new Set(normalizedUris)];
+      if (redirectUris.length === 0 || redirectUris.length > 5) {
+        return {
+          error: 'invalid_redirect_uri',
+          error_description: 'redirect_uris must contain 1-5 distinct URIs',
         };
       }
       const grantTypes = input.grant_types ?? ['authorization_code'];
@@ -473,14 +499,25 @@ export function createOAuthServer(options = {}) {
       if (canonicalResource !== null && !acceptedAudiences().has(canonicalResource)) {
         return { error: `Unsupported resource: ${resource}` };
       }
-      const requested = Array.isArray(scope) ? scope : ['read'];
+      // RFC 7591: a registered client must present one of its registered
+      // redirect URIs and may not exceed the scope it registered with.
+      const client = getClient(client_id);
+      // An omitted scope falls back to what the client registered for, so a
+      // client registered with `scope` is not forced to repeat it (which used
+      // to fall back to `['read']` and trip the registration cap). A space
+      // separated string is honoured as well as an array.
+      let requested;
+      if (scope === undefined) {
+        requested = client?.scope ? [...client.scope] : ['read'];
+      } else {
+        requested = (Array.isArray(scope) ? scope : String(scope).split(' '))
+          .map(s => String(s).trim())
+          .filter(Boolean);
+      }
       if (requested.some(s => !ALL_SCOPES.has(s))) {
         return { error: 'Unknown scope requested' };
       }
       const roleScopes = new Set(ROLES[role]);
-      // RFC 7591: a registered client must present one of its registered
-      // redirect URIs and may not exceed the scope it registered with.
-      const client = getClient(client_id);
       // The sim client is only implicit: it is not a registered client, so a
       // production-shaped deployment (SIMULATION_MODE=false) must use DCR.
       const simAllowed =
