@@ -218,3 +218,24 @@ Next, in priority order:
 3. RFC 7592 management + CIMD + registry durability — all three need the durability decision first.
 4. Owner: M02 IdP pick for SEC-001 step 2 (settles whether this AS survives at all in prod).
 5. Owner: archival policy (#222 F1); TECH-004 direction; restore a working Codex login.
+
+## Cycle 253 — DCR body cap byte-exactness + 503 back-off (`133f64a`)
+
+`fix/m09-dcr-hardening` tip `46c0d9c` (PR #225, still draft, still stacked on #224) closes the
+`readJsonBody` carry-over: chunks are buffered raw and decoded once, so a multi-byte character split
+across TCP chunks no longer becomes U+FFFD, and the 64 KB cap now counts bytes received instead of
+re-encoded string length. Buffered chunks are dropped once the body is known to be oversize. The
+capacity 503 now carries `Retry-After: 60` (and `sendOAuthError` emits the header for 503 as well as
+429) instead of inviting an immediate retry into a full registry; the cap is injectable so the 503
+path has a test. Three regression tests, all failing on the parent commit; suite 181/181 x3, gates
+clean, CI `verify` PASS run 46726176108; independent read-only review ACCEPT at the exact SHA with
+N1-N4 non-blocking (`management/M09_DCR_BODY_CAP_REVIEW.md`).
+
+Next, in priority order:
+
+1. Owner merge decision unchanged: #217, #219, #220, #221, #222, #223, #224, then #225.
+2. N1: the two `/api/simulate*` handlers still accumulate unbounded strings with the same per-chunk
+   decode bug — route them through `readJsonBody`. Take it with F8/F10/F11/F13/F14/F15, then F18.
+3. RFC 7592 management + CIMD + registry durability — all three still need the durability decision.
+4. Owner: M02 IdP pick for SEC-001 step 2 (settles whether this AS survives at all in prod).
+5. Owner: archival policy (#222 F1); TECH-004 direction; restore a working Codex login.

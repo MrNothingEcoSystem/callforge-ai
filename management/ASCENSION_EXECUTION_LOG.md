@@ -358,3 +358,30 @@
 - Remaining work estimate: body-buffer fix + F8/F10/F11/F13/F14/F15 + capacity test ~1 cycle; RFC 7592/
   CIMD ~1 cycle gated on the durability decision. The branch is OAuth-conformance complete short of
   those and the owner IdP pick.
+
+## Cycle 253 — 2026-12-01T19:23Z–19:36Z — DCR body cap + 503 back-off
+
+- Sync check: `origin/main` `28c9040` is an ancestor of HEAD, local `fix/m09-dcr-hardening` was level
+  with its remote at `2454ad1` when the cycle opened. No legacy-repo writes.
+- Task (cycle 252 item 2, first half): `readJsonBody` decoded each chunk into a string, so a multi-byte
+  UTF-8 character split across chunk boundaries became U+FFFD and the 64 KB cap measured re-encoded
+  bytes rather than bytes received — an over-cap body of 3-byte characters could pass, and any non-ASCII
+  `client_name` could be stored corrupted.
+- Change `133f64a`: raw `Buffer` chunks plus a byte counter, one decode after `end`, chunks dropped on
+  oversize. Capacity 503 now returns `Retry-After: 60` and `sendOAuthError` emits the header for 503 as
+  well as 429. `maxRegisteredClients` is an injectable option (default 500 unchanged) so the 503 path is
+  testable without 500 registrations.
+- Tests: 3 new in `tests/m09-dcr.test.mjs` — chunk-boundary multi-byte preservation, an exactly 65536-byte
+  body (201) versus 65537 (413), and 503 + `Retry-After` + `no-store` at a cap of 2. All three fail on
+  the parent `2454ad1` (verified: corrupted name `\ufffd\ufffd…`, missing header). Suite 181/181 x3,
+  eslint 0/0, tsc, prettier, `pnpm audit --prod` clean; CI `verify` PASS run 46726176108.
+- Independent review (separate read-only session, detached worktree, exact SHA): ACCEPT, N1-N4
+  non-blocking. N1 is real and worth taking next: `handleSimulateCall`/`handleSimulateConversation`
+  still do an uncapped `body += chunk` and carry the same corruption behind auth.
+  Record `management/M09_DCR_BODY_CAP_REVIEW.md`; docs tip `46c0d9c`.
+- Nothing merged, deployed, activated, spent or published. PR #225 remains draft, stacked on #224.
+- Resource use: ~13 min wall, ~70k tokens, one worktree, one write branch, no paid calls.
+- Remaining work estimate: N1 + F8/F10/F11/F13/F14/F15/F18 ≈ 1 cycle; RFC 7592/CIMD ≈ 1 cycle gated on
+  the registry-durability decision; merge ordering and the IdP pick stay owner-gated.
+- Telegram: not sent — last digest 19:06Z, next window opens 01:06Z; this is review-finding remediation,
+  not a milestone acceptance or gate failure.
