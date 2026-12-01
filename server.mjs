@@ -17,6 +17,7 @@ import {
   AUDIENCE,
   protectedResourceMetadata,
   resourceUrl,
+  ALL_SCOPES,
 } from './oauth.mjs';
 import { receiveWebhook } from './workflow/webhookInbox.mjs';
 import { runRecovery } from './workflow/recovery.mjs';
@@ -146,6 +147,12 @@ class CallforgeHttpServer {
       await this.handleOAuthToken(req, res);
       return;
     }
+    // RFC 7591 dynamic client registration (M09 §7B): unauthenticated, like
+    // the rest of the simulation authorization server.
+    if (path === '/oauth/register' && method === 'POST') {
+      await this.handleOAuthRegister(req, res);
+      return;
+    }
     if (path === '/.well-known/oauth-authorization-server' && method === 'GET') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(
@@ -154,8 +161,13 @@ class CallforgeHttpServer {
           audience: AUDIENCE,
           authorization_endpoint: '/oauth/authorize',
           token_endpoint: '/oauth/token',
+          registration_endpoint: '/oauth/register',
+          scopes_supported: [...ALL_SCOPES],
           code_challenge_methods_supported: ['S256'],
           grant_types_supported: ['authorization_code'],
+          response_types_supported: ['code'],
+          token_endpoint_auth_methods_supported: ['none', 'client_secret_post'],
+          client_id_metadata_document_supported: false,
         }),
       );
       return;
@@ -315,6 +327,29 @@ class CallforgeHttpServer {
     });
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify(result));
+  }
+
+  async handleOAuthRegister(req, res) {
+    const body = await readJsonBody(req);
+    const result = this.oauth.registerClient(body);
+    if (result.error) {
+      res.writeHead(result.status || 400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: result.error, error_description: result.error_description }));
+      return;
+    }
+    await this.auditLogger.log({
+      tenant_id: null,
+      event_type: 'oauth_register',
+      actor_type: 'system',
+      action: 'register',
+      payload: {
+        client_id: result.client.client_id,
+        redirect_uris: result.client.redirect_uris,
+        token_endpoint_auth_method: result.client.token_endpoint_auth_method,
+      },
+    });
+    res.writeHead(201, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(result.client));
   }
 
   async handleOAuthToken(req, res) {
