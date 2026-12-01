@@ -37,7 +37,8 @@ explicit `seq` columns now, single dedicated dispatcher process (option B) befor
 switch gated on M12 triggers; no engine change this cycle.
 
 Next, in priority order:
+
 1. Owner: TECH-004 direction (C, or A/B-only) — then step 1 (migration 0004 `sequence_number`
-   + seam refactor, SQLite behaviour unchanged, 111/111).
+   - seam refactor, SQLite behaviour unchanged, 111/111).
 2. Owner: M02 IdP pick (SEC-001 step 2) and the #214/#215 merge decisions stay open.
 3. TECH-002 issue bundle still unscheduled to a branch.
