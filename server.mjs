@@ -494,9 +494,15 @@ class CallforgeHttpServer {
       return;
     }
     const tenant_id = context.tenantId;
-    let body = '';
-    for await (const chunk of req) {
-      body += chunk;
+    // N1: unbounded string accumulation carried the per-chunk decode bug
+    // (U+FFFD on split multi-byte characters) and had no body cap. Share the
+    // hardened reader so both limits hold here too.
+    let body;
+    try {
+      body = await readJsonBody(req);
+    } catch (err) {
+      sendOAuthError(res, err);
+      return;
     }
 
     const {
@@ -508,7 +514,7 @@ class CallforgeHttpServer {
       language,
       voice_config,
       business_context,
-    } = JSON.parse(body || '{}');
+    } = body && typeof body === 'object' ? body : {};
 
     if (this.rejectTenantMismatch(res, claimed_tenant_id, context)) {
       return;
@@ -585,12 +591,15 @@ class CallforgeHttpServer {
     if (!context) {
       return;
     }
-    let body = '';
-    for await (const chunk of req) {
-      body += chunk;
+    let body;
+    try {
+      body = await readJsonBody(req);
+    } catch (err) {
+      sendOAuthError(res, err);
+      return;
     }
 
-    const { language, scenario } = JSON.parse(body || '{}');
+    const { language, scenario } = body && typeof body === 'object' ? body : {};
 
     if (!language || !scenario) {
       res.writeHead(400, { 'Content-Type': 'application/json' });
