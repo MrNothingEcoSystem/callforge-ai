@@ -9,3 +9,10 @@ Updated: 2026-11-09T04:30Z (cycles 1; supervisor verified)
 - M04-M16: pending/design, blocked as listed in ASCENSION_MILESTONES.json.
 
 No completion percentages are claimed. Remote main at last sync: 75b191acff9cde5a3e8ee6d62033fcd80380a7c2.
+
+## Cycle 240 (2026-12-01)
+
+- TECH-005: two-restart durability soak on `verify/m03-2-durability-soak` (PR #215) — recovery,
+  exactly-once, quota and backoff all asserted; 111/111 with the audit override cherry-picked.
+- Ledger correction: main already merges M03-1 (#9) and M03-2 (#20), so M03 moved from `design`
+  to `in_progress`.

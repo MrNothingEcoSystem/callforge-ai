@@ -28,3 +28,24 @@
 - M03-1 implemented on draft PR #9 (head `dec034e`, 66/66 tests, CI PASS): versioned migrations, outbox, state machine, webhook inbox, quota/retention hooks, backup/restore. PostgreSQL deferred with documented rationale.
 - Cycle 1's docs branch `docs/ascension-cycle-001` had no PR; its verified content committed to main instead; orphan branch removed.
 - Remaining work estimate: M03-2 (dispatcher loop + counters) ~1 focused session; SEC-001 IdP decision is owner-gated (EXT-004-adjacent), unestimable until decided; M04 register is research-only, parallelizable.
+
+## Cycle 240 (2026-12-01) — TECH-005 durability soak
+
+- Host: Node 24 had been pruned from `/root/.hermes/cache/scratch/node24`; reinstalled
+  24.11.1 there (toolchain requirement met, no repo change).
+- Branch `verify/m03-2-durability-soak` off `28c9040` (main already carries M03-1 #9 and
+  M03-2 #20 — the ledger still called M03 "design"; corrected to `in_progress`).
+- `tests/m03-durability-soak.test.mjs`: cycle A claims three webhooks then dies before ack;
+  recovery reclaims the leases and the surviving worker processes each exactly once, quota
+  pinned at the limit. Cycle B forces two handler failures, asserts the row is not re-claimed
+  while backing off (after one forced-expiry retry), restarts via `runRecovery`, then
+  succeeds on the production handler with `attempts=3` preserved. Third test re-verifies the
+  audit chain after both cycles.
+- Observation: two full-suite runs each aborted one worker with SIGABRT (`m03-2-http-webhook`,
+  `m03-workflow`); both files pass in isolation and the following full run was green. Recorded
+  as pre-existing flake, not introduced by this branch.
+- Gates: `pnpm test` 111/111, typecheck, lint, format, `pnpm audit` clean (cross-spawn override
+  cherry-picked from #214, `f37f4c7`). PR #215 draft.
+- Resource usage: ~22 min wall incl. toolchain reinstall, one branch, no background jobs.
+- Remaining: independent review of #215; M03 still needs M02 acceptance and the Postgres
+  evaluation (TECH-004) before any closure claim.
