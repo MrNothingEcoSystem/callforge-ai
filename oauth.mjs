@@ -207,6 +207,37 @@ function validRedirectUri(raw) {
   return url.protocol === 'http:' && LOOPBACK_HOSTS.has(url.hostname);
 }
 
+/**
+ * RFC 8252 §7.3: authorization servers MUST allow any port on a loopback
+ * redirect at request time, so loopback URIs compare on scheme/host/path only.
+ * Everything else compares exactly, in URL-normalized form (host case and
+ * default ports already collapsed by the parser).
+ */
+function sameRedirectUri(registered, presented) {
+  let a;
+  let b;
+  try {
+    a = new URL(registered);
+    b = new URL(presented);
+  } catch {
+    return false;
+  }
+  a.hash = '';
+  b.hash = '';
+  if (
+    a.protocol !== b.protocol ||
+    a.hostname !== b.hostname ||
+    a.pathname !== b.pathname ||
+    a.search !== b.search
+  ) {
+    return false;
+  }
+  if (a.protocol === 'http:' && LOOPBACK_HOSTS.has(a.hostname)) {
+    return true;
+  }
+  return a.port === b.port;
+}
+
 function normalizeScopeInput(scope) {
   if (scope === undefined) {
     return { scopes: null };
@@ -237,7 +268,10 @@ export function createOAuthServer() {
      * this is the dev stand-in for the real IdP, so registrations do not
      * survive a restart.
      */
-    registerClient(input = {}) {
+    registerClient(input) {
+      if (!input || typeof input !== 'object') {
+        input = {};
+      }
       if (registeredClients.size >= MAX_REGISTERED_CLIENTS) {
         return {
           status: 503,
@@ -303,6 +337,8 @@ export function createOAuthServer() {
       };
       if (authMethod === 'client_secret_post') {
         record.client_secret = b64url(randomBytes(32));
+        // RFC 7591 §3.2.1: required whenever a secret is issued; 0 = never expires.
+        record.client_secret_expires_at = 0;
       }
       registeredClients.set(record.client_id, record);
       return { client: { ...record, scope: scopes ? scopes.join(' ') : undefined } };
@@ -351,14 +387,19 @@ export function createOAuthServer() {
       // RFC 7591: a registered client must present one of its registered
       // redirect URIs and may not exceed the scope it registered with.
       const client = registeredClients.get(client_id);
-      if (!client && client_id !== 'callforge-sim') {
+      // The sim client is only implicit: it is not a registered client, so a
+      // production-shaped deployment (SIMULATION_MODE=false) must use DCR.
+      const simAllowed =
+        client_id === 'callforge-sim' &&
+        (registeredClients.size === 0 || process.env.SIMULATION_MODE !== 'false');
+      if (!client && !simAllowed) {
         return { error: `Unknown client_id: ${client_id}` };
       }
       if (client) {
         if (!redirect_uri) {
           return { error: 'redirect_uri required for registered clients' };
         }
-        if (!client.redirect_uris.includes(redirect_uri)) {
+        if (!client.redirect_uris.some(r => sameRedirectUri(r, redirect_uri))) {
           return { error: `Unregistered redirect_uri: ${redirect_uri}` };
         }
         if (client.scope && requested.some(s => !client.scope.includes(s))) {

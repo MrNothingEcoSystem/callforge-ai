@@ -348,7 +348,12 @@ class CallforgeHttpServer {
         token_endpoint_auth_method: result.client.token_endpoint_auth_method,
       },
     });
-    res.writeHead(201, { 'Content-Type': 'application/json' });
+    // RFC 7591 §3.2.1 requires no-store on the registration response.
+    res.writeHead(201, {
+      'Content-Type': 'application/json',
+      'Cache-Control': 'no-store',
+      Pragma: 'no-cache',
+    });
     res.end(JSON.stringify(result.client));
   }
 
@@ -360,7 +365,12 @@ class CallforgeHttpServer {
       res.end(JSON.stringify({ error: result.error }));
       return;
     }
-    res.writeHead(200, { 'Content-Type': 'application/json' });
+    // RFC 6749 §5.1: token responses must not be cached.
+    res.writeHead(200, {
+      'Content-Type': 'application/json',
+      'Cache-Control': 'no-store',
+      Pragma: 'no-cache',
+    });
     res.end(JSON.stringify(result));
   }
 

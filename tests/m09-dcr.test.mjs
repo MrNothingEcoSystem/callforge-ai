@@ -268,3 +268,144 @@ describe('M09 §7B RFC 7591 dynamic client registration', () => {
     expect(ok.status).toBe(200);
   });
 });
+
+describe('M09 §7B review remediation (F1-F4)', () => {
+  const tenantA = generateId();
+  let server;
+  let port;
+
+  beforeAll(async () => {
+    mkdirSync(TEST_DB_DIR, { recursive: true });
+    setTestDatabasePath(TEST_DB_PATH);
+    server = new CallforgeHttpServer();
+    await server.initialize();
+    getDatabase()
+      .prepare('INSERT INTO tenants (id, name, settings) VALUES (?, ?, ?)')
+      .run(tenantA, 'A', '{}');
+    server.server = http.createServer((req, res) => {
+      const url = new URL(req.url, 'http://x');
+      server.routeRequest(req, res, url.pathname, req.method, Object.fromEntries(url.searchParams));
+    });
+    await new Promise(resolve => server.server.listen(0, resolve));
+    port = server.server.address().port;
+  });
+
+  afterAll(async () => {
+    delete process.env.SIMULATION_MODE;
+    await server.shutdown();
+    rmSync(TEST_DB_DIR, { recursive: true, force: true });
+  });
+
+  it('F1: accepts any port on a registered loopback redirect (RFC 8252 §7.3)', async () => {
+    const reg = await request(port, 'POST', '/oauth/register', {
+      body: { redirect_uris: ['http://127.0.0.1:8080/auth/callback'] },
+    });
+    const res = await request(port, 'POST', '/oauth/authorize', {
+      body: {
+        tenant_id: tenantA,
+        client_id: reg.body.client_id,
+        redirect_uri: 'http://127.0.0.1:53123/auth/callback',
+        code_challenge: pkceS256(generateCodeVerifier()),
+      },
+    });
+    expect(res.status).toBe(200);
+    // A different path is still a mismatch.
+    const wrongPath = await request(port, 'POST', '/oauth/authorize', {
+      body: {
+        tenant_id: tenantA,
+        client_id: reg.body.client_id,
+        redirect_uri: 'http://127.0.0.1:53123/other',
+        code_challenge: pkceS256(generateCodeVerifier()),
+      },
+    });
+    expect(wrongPath.status).toBe(400);
+  });
+
+  it('F1: keeps the port significant for https redirects', async () => {
+    const reg = await request(port, 'POST', '/oauth/register', {
+      body: { redirect_uris: ['https://app.example.com:8443/cb'] },
+    });
+    const other = await request(port, 'POST', '/oauth/authorize', {
+      body: {
+        tenant_id: tenantA,
+        client_id: reg.body.client_id,
+        redirect_uri: 'https://app.example.com:9443/cb',
+        code_challenge: pkceS256(generateCodeVerifier()),
+      },
+    });
+    expect(other.status).toBe(400);
+  });
+
+  it('F2: registration and token responses are no-store', async () => {
+    const reg = await request(port, 'POST', '/oauth/register', {
+      body: { redirect_uris: [REDIRECT] },
+    });
+    expect(reg.headers['cache-control']).toBe('no-store');
+    expect(reg.headers.pragma).toBe('no-cache');
+
+    const verifier = generateCodeVerifier();
+    const auth = await request(port, 'POST', '/oauth/authorize', {
+      body: {
+        tenant_id: tenantA,
+        client_id: reg.body.client_id,
+        redirect_uri: REDIRECT,
+        code_challenge: pkceS256(verifier),
+      },
+    });
+    const token = await request(port, 'POST', '/oauth/token', {
+      body: { code: auth.body.code, code_verifier: verifier, client_id: reg.body.client_id },
+    });
+    expect(token.status).toBe(200);
+    expect(token.headers['cache-control']).toBe('no-store');
+    expect(token.headers.pragma).toBe('no-cache');
+  });
+
+  it('F3: a confidential registration carries client_secret_expires_at', async () => {
+    const res = await request(port, 'POST', '/oauth/register', {
+      body: { redirect_uris: [REDIRECT], token_endpoint_auth_method: 'client_secret_post' },
+    });
+    expect(res.body.client_secret).toBeTruthy();
+    expect(res.body.client_secret_expires_at).toBe(0);
+    const pub = await request(port, 'POST', '/oauth/register', {
+      body: { redirect_uris: [REDIRECT] },
+    });
+    expect(pub.body.client_secret_expires_at).toBeUndefined();
+  });
+
+  it('F4: implicit sim client is refused on a non-simulation deployment', async () => {
+    process.env.SIMULATION_MODE = 'false';
+    const res = await request(port, 'POST', '/oauth/authorize', {
+      body: {
+        tenant_id: tenantA,
+        role: 'tenant_admin',
+        scope: ['admin'],
+        code_challenge: pkceS256(generateCodeVerifier()),
+      },
+    });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toContain('Unknown client_id');
+
+    const reg = await request(port, 'POST', '/oauth/register', {
+      body: { redirect_uris: [REDIRECT] },
+    });
+    const ok = await request(port, 'POST', '/oauth/authorize', {
+      body: {
+        tenant_id: tenantA,
+        client_id: reg.body.client_id,
+        redirect_uri: REDIRECT,
+        role: 'tenant_admin',
+        scope: ['admin'],
+        code_challenge: pkceS256(generateCodeVerifier()),
+      },
+    });
+    expect(ok.status).toBe(200);
+  });
+
+  it('tolerates a literal null body instead of throwing', async () => {
+    const before = server.oauth.registerClient(null);
+    expect(before.error).toBe('invalid_redirect_uri');
+    const res = await request(port, 'POST', '/oauth/register', { body: null });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('invalid_redirect_uri');
+  });
+});
