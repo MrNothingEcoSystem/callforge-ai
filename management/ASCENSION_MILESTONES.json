@@ -1,5 +1,5 @@
 {
-  "program": "CALLFORGE OMEGA \u2014 Project Ascension",
+  "program": "CALLFORGE OMEGA — Project Ascension",
   "directive_version": "1.0",
   "canonical_repository": "MrNothingEcoSystem/callforge-ai",
   "updated_at": "2026-12-01T08:45:00Z",
@@ -27,8 +27,8 @@
       "sha": "de42fc420ff5c70b36051fe6862111e1fb7a1a1a",
       "tests": "143/143 (whole suite on the consolidated head)",
       "blockers": [
-        "SEC-001 step 2 \u2014 real IdP issuance (owner pick from SEC001_IDP_DOSSIER.md)",
-        "SEC-003 F3 \u2014 conversation fixtures tenant scoping (D-009 implemented on fix/sec003-f3-fixture-tenant-scoping, review pending)"
+        "SEC-001 step 2 — real IdP issuance (owner pick from SEC001_IDP_DOSSIER.md)",
+        "SEC-003 F3 — conversation fixtures tenant scoping (D-009 implemented on fix/sec003-f3-fixture-tenant-scoping, review pending)"
       ],
       "verdict": "SEC-001 authorize authentication, role pinning, SEC-003 F2 scope re-derivation and external OIDC RS* token verification (step 1) all land on #212, consolidated onto main; NOT production identity until real IdP issuance",
       "audit": {
@@ -43,8 +43,11 @@
         "date": "2026-11-28",
         "decision": "D-009 nullable tenant_id with global NULL fallback",
         "record": "management/SEC003_F3_FIXTURE_SCOPING_DECISION.md (PR #213)",
-        "status": "implemented 2026-12-01 \u2014 migration 0013, both read paths, 9 tests",
-        "branch": "fix/sec003-f3-fixture-tenant-scoping"
+        "status": "implemented 2026-12-01 — migration 0013, both read paths, 9 tests",
+        "branch": "fix/sec003-f3-fixture-tenant-scoping",
+        "pr": 214,
+        "sha": "4c289fb",
+        "ci": "pass (run 46610005803 on f37f4c7; docs-only commit follows)"
       }
     },
     {
