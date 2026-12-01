@@ -231,3 +231,30 @@
 - Resource use: ~30 min wall, ~70k tokens, no worktree, no background jobs, no paid calls.
   Remaining work unchanged: M09 completion waits on SEC-001 sign-off + the #220 merge; then §7B
   DCR/CIMD, discovery `iss`, F19 shim, §7G interop.
+
+## Cycle 249 — 2026-12-01T16:41-17:0xZ — M09 RFC 9728 protected resource + RFC 8707 audience binding
+
+- Sync: `git fetch`; `origin/main` `28c9040`; this branch was cut from the #222 tip `cd1aad0`
+  (remote-equal, clean) — one write lease, #217-#222 untouched.
+- Toolchain: Node v24.11.1 + pnpm 12.18.0 from the pinned scratch toolchain.
+- Selection: every recorded next-action is an owner gate, but M09 §7B still had unbuilt
+  discovery/audience work that does not need the SEC-001 issuer; cycles 246-248 left it as "after the
+  merges", so it was taken now, stacked, rather than idling.
+- Implementation: `GET /.well-known/oauth-protected-resource` and
+  `/.well-known/oauth-protected-resource/mcp` return RFC 9728 metadata (resource, authorization
+  servers, scopes, bearer method, documentation). `/oauth/authorize` accepts an RFC 8707 `resource`,
+  rejects one this server does not protect (`Unsupported resource`), and the token `aud` is the
+  resource instead of the opaque `callforge-api`. `validateAccessToken` accepts only the configured
+  audience set. 401s now carry `WWW-Authenticate: Bearer resource_metadata="…/oauth-protected-resource/mcp"`
+  and 403s add `scope="…"` (RFC 6750).
+- Compatibility: everything keys on `CALLFORGE_PUBLIC_URL`; unset → no resource URL, `aud` stays
+  `callforge-api`, and every pre-existing behaviour/test is unchanged.
+- Tests: 7 new (`tests/m09-resource.test.mjs`: no-origin fallback, origin derivation, both discovery
+  paths unauthenticated, unsupported resource 400, aud binding + cross-resource rejection, legacy aud
+  still valid, 401/403 challenge headers). Suite 146/146 x3. `tests/server.test.mjs` fake response
+  gained `setHeader` (real Node API the stub lacked).
+- Gates: lint, typecheck, format:check, audit (0 findings) clean.
+- Not done: DCR/CIMD, an `aud` echo in the authorize response, real IdP issuer (still `callforge`),
+  `resource_documentation` path is a placeholder (`/docs/mcp`), and MCP `/mcp` itself is on #192.
+- Nothing merged, deployed, activated, spent or published.
+- Resource use: ~23 min wall, ~80k tokens, one branch, no worktree, no background jobs, no paid calls.

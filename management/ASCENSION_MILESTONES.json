@@ -1,5 +1,5 @@
 {
-  "program": "CALLFORGE OMEGA — Project Ascension",
+  "program": "CALLFORGE OMEGA \u2014 Project Ascension",
   "directive_version": "1.0",
   "canonical_repository": "MrNothingEcoSystem/callforge-ai",
   "updated_at": "2026-12-01T15:45:00Z",
@@ -66,7 +66,7 @@
         "date": "2026-12-01",
         "status": "root-caused and fixed on PR #217",
         "cause": "better-sqlite3 11.10.0 finalizes Statement destructors after V8 environment teardown on Node 24 (node::RemoveEnvironmentCleanupHook assertion); baseline 1/3 aborts, 6/6 on 11.10.0",
-        "fix": "better-sqlite3 12.11.1 — 0 aborts in 7 consecutive full-suite runs",
+        "fix": "better-sqlite3 12.11.1 \u2014 0 aborts in 7 consecutive full-suite runs",
         "review": "cycle-run ACCEPT + independent review ACCEPT at 082ac20 (0 aborts in 4 further full runs; v12 breaking set is Node18/Electron only)"
       },
       "tech002_n2n4": {
@@ -128,7 +128,7 @@
         "delivers": "token-derived tenant context, TOOL_SCOPES enforcement, fail-closed 401, dev-token gating, omitted tenant_id defaulted",
         "tests": "124/124 x3",
         "ci": "pass (run 46665136574 on ca7a0af)",
-        "review": "cycle-run read-only pass — 1 gap found (unscoped audit read) and fixed in 1f47e38; ACCEPT (management/M01_ISSUE8_TOOL_AUTHZ_REVIEW.md)",
+        "review": "cycle-run read-only pass \u2014 1 gap found (unscoped audit read) and fixed in 1f47e38; ACCEPT (management/M01_ISSUE8_TOOL_AUTHZ_REVIEW.md)",
         "open": "verify_chain still global-chain; tenant_id still in schemas; real IdP = SEC-001 gate"
       },
       "tech018": {
@@ -142,6 +142,15 @@
           "owner archival policy",
           "owner merge decision in stack order #217/#219/#220/#221/#222"
         ]
+      },
+      "rfc8707": {
+        "date": "2026-12-01",
+        "branch": "fix/m09-rfc8707-resource",
+        "pr": null,
+        "head": "pending",
+        "delivers": "RFC 9728 protected-resource metadata (both well-known paths, unauthenticated), RFC 8707 resource indicator on /oauth/authorize with aud binding, accepted-audience validation, WWW-Authenticate challenges (resource_metadata on 401, scope on 403)",
+        "constraint": "resource URL only exists when CALLFORGE_PUBLIC_URL is set; otherwise the opaque callforge-api audience and v0.2 behaviour are preserved",
+        "open": "real IdP issuer (SEC-001), DCR/CIMD, aud set on the authorize response body"
       }
     },
     {

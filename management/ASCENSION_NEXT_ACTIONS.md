@@ -141,3 +141,17 @@ Next, in priority order:
    renumber.
 3. Owner: archival policy (#222 F1), TECH-004 direction (#216/#196), SEC-001 issuer for #212.
 4. After #220 merges, rebase #192 onto the merged token surface and take the better-sqlite3 12 bump.
+
+## Cycle 249 — M09 RFC 9728/8707 resource binding (stacked draft)
+
+`fix/m09-rfc8707-resource` (stacked on #222) adds the protected-resource metadata document, RFC 8707
+`resource` on authorize with token `aud` bound to it, audience-set validation and RFC 6750 challenges;
+suite 146/146 x3, gates clean. Behaviour only changes when `CALLFORGE_PUBLIC_URL` is set.
+
+Next, in priority order:
+
+1. Owner merge decision, in order: #217, #219, #220, #221, #222, then this branch (retarget each as its
+   parent lands).
+2. DCR/CIMD (§7B) — now the last unbuilt OAuth conformance item before the real IdP swap.
+3. Owner: M02 IdP pick for SEC-001 step 2 (also fixes the `callforge` opaque issuer).
+4. Owner: archival policy (#222 F1); TECH-004 direction.
