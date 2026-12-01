@@ -19,3 +19,29 @@ M02 PR #7: independent audit ACCEPT WITH FOLLOW-UPS; SEC-002 + part of SEC-003 f
 ## Gates needing owner
 
 EXT-001..EXT-009 unchanged (see ASCENSION_BLOCKERS.md). No merge/deploy/live-call/paid action taken.
+
+## Cycle 242 — TECH-002 bundle closed on PR #217, TECH-006 root-caused
+
+`fix/tech-002-audit-followups` (`94fe9de`, draft PR #217) closes issues #2, #4, #5 and #6 and
+fixes TECH-006 (better-sqlite3 11.x finalizer SIGABRT on Node 24; 12.11.1 is clean at 0/7 aborts).
+Gates 113/113 x3, lint, typecheck, format, audit clean, CI `verify` PASS. Cycle-run review ACCEPT
+(`management/M01_TECH002_REVIEW_RECORD.md`) with F1-F5 non-blocking.
+
+Next, in priority order:
+
+1. Independent review of #217, then the owner merge decision alongside #214/#215.
+2. Owner: TECH-004 direction (C recommended vs A/B-only); step 1 stays migration 0004 `sequence_number` + seam.
+3. Owner: M02 IdP pick for SEC-001 step 2 — still the hard gate on M02 acceptance and any exposure.
+
+## Cycle 243 — independent review of #217 recorded (ACCEPT, no blocking finding)
+
+`management/M01_TECH002_INDEPENDENT_REVIEW.md` — read-only pass at `082ac20`, CI PASS, 113/113 x4,
+merge simulation against #215 docs-only. N2 (zeros-`previous_hash` anchor skipped on partial verify)
+and N4 (duplicated hashed-field list) are the small follow-ups; neither blocks merge.
+
+Next, in priority order:
+
+1. Owner merge decision on #217, ordered against #215/#214 (no merge taken by the dispatcher).
+2. N2/N4 in a small follow-up branch once #217 lands (before any `from_event_id` surface).
+3. Owner: TECH-004 direction (C recommended vs A/B-only).
+4. Owner: M02 IdP pick for SEC-001 step 2 — still the hard gate on M02 acceptance and exposure.

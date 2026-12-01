@@ -186,6 +186,76 @@ describe('Audit Logger', () => {
     expect(page3).toHaveLength(3);
   });
 
+  it('should verify a partial chain from a mid-chain event without a spurious break', async () => {
+    const first = await auditLogger.log({
+      event_type: 'partial_1',
+      actor_type: 'system',
+      action: 'test',
+    });
+    await auditLogger.log({ event_type: 'partial_2', actor_type: 'system', action: 'test' });
+    await auditLogger.log({ event_type: 'partial_3', actor_type: 'system', action: 'test' });
+
+    const verification = await auditLogger.verifyChain(first.id);
+    expect(verification.valid).toBe(true);
+    expect(verification.errors).toHaveLength(0);
+    expect(verification.events_checked).toBe(3);
+
+    const midId = getDatabase()
+      .prepare('SELECT id FROM audit_events ORDER BY rowid ASC')
+      .all()[1].id;
+    const partial = await auditLogger.verifyChain(midId);
+    expect(partial.valid).toBe(true);
+    expect(partial.errors).toHaveLength(0);
+    expect(partial.events_checked).toBe(2);
+  });
+
+  it('should detect tampering inside a partially verified segment', async () => {
+    await auditLogger.log({ event_type: 'ptamper_1', actor_type: 'system', action: 'test' });
+    const second = await auditLogger.log({
+      event_type: 'ptamper_2',
+      actor_type: 'system',
+      action: 'test',
+    });
+    await auditLogger.log({ event_type: 'ptamper_3', actor_type: 'system', action: 'test' });
+
+    getDatabase()
+      .prepare('UPDATE audit_events SET payload = ? WHERE event_type = ?')
+      .run('{"tampered":true}', 'ptamper_3');
+
+    const verification = await auditLogger.verifyChain(second.id);
+    expect(verification.valid).toBe(false);
+    expect(verification.errors.length).toBeGreaterThan(0);
+  });
+
+  it('should reject an unknown fromEventId', async () => {
+    await auditLogger.log({ event_type: 'unknown_anchor', actor_type: 'system', action: 'test' });
+    await expect(auditLogger.verifyChain('does-not-exist')).rejects.toThrow(/unknown audit event/i);
+  });
+
+  it('should order same-timestamp events deterministically by rowid', async () => {
+    const fixedTimestamp = '2026-01-01T00:00:00.000Z';
+    const logged = [];
+    for (let i = 0; i < 6; i++) {
+      logged.push(
+        await auditLogger.log({
+          event_type: `tie_${i}`,
+          actor_type: 'system',
+          action: 'test',
+          created_at: fixedTimestamp,
+        }),
+      );
+    }
+
+    const page1 = await auditLogger.getEvents({ limit: 2, offset: 0 });
+    const page2 = await auditLogger.getEvents({ limit: 2, offset: 2 });
+    const page3 = await auditLogger.getEvents({ limit: 2, offset: 4 });
+
+    const seen = [...page1, ...page2, ...page3].map(e => e.id);
+    expect(new Set(seen).size).toBe(6);
+    // Newest append first, in the exact reverse order of insertion.
+    expect(seen).toEqual(logged.map(e => e.id).reverse());
+  });
+
   it('should return chain head', async () => {
     const headBefore = auditLogger.getChainHead();
     expect(headBefore).toBeDefined();
