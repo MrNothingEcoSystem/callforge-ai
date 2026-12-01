@@ -28,3 +28,39 @@
 - M03-1 implemented on draft PR #9 (head `dec034e`, 66/66 tests, CI PASS): versioned migrations, outbox, state machine, webhook inbox, quota/retention hooks, backup/restore. PostgreSQL deferred with documented rationale.
 - Cycle 1's docs branch `docs/ascension-cycle-001` had no PR; its verified content committed to main instead; orphan branch removed.
 - Remaining work estimate: M03-2 (dispatcher loop + counters) ~1 focused session; SEC-001 IdP decision is owner-gated (EXT-004-adjacent), unestimable until decided; M04 register is research-only, parallelizable.
+
+## Cycle 242 (2026-12-01 11:44Z) — TECH-002 audit follow-ups fixed, TECH-006 root-caused
+
+- Sync: `git fetch`; `origin/main` = `28c9040`, checkout clean; last cycle's branch tip was
+  remote-equal. Working branch `fix/tech-002-audit-followups` cut from `origin/main` only.
+- Toolchain: Node v24.11.1 (`/root/.hermes/cache/scratch/node24/bin`), corepack pnpm 12.18.0.
+- Task: TECH-002 (oldest unblocked engineering bundle, issues #2/#4/#5/#6). No owner-gated item
+  was touched; TECH-004/M02 decisions stay open.
+- #2: `verifyChain(fromEventId)` now resolves the anchor rowid, seeds `previousHash` from the real
+  predecessor and throws on an unknown id. New tests: valid mid-chain suffix, tamper inside the
+  suffix, unknown anchor.
+- #4: `getEvents` orders by `rowid DESC`; six-row same-timestamp pagination test asserts no
+  duplicates and exact reverse-insertion order.
+- #5: `require('crypto')` → `import { createHash } from 'node:crypto'` in `tests/store.test.mjs`
+  and `tests/auth.test.mjs`.
+- #6: new ephemeral-port (PORT=0) child smoke: bind, `GET /health`, shutdown, assert socket
+  closed. `server.mjs` logs the bound port with an `AddressInfo` guard.
+- TECH-006 chased as it repeatedly reddened the suite: native stack shows
+  `better-sqlite3 Statement::~Statement` → `node::RemoveEnvironmentCleanupHook` assertion
+  (`(env) != nullptr`) at worker teardown on Node 24. Evidence: `origin/main` worktree aborted 1/3
+  full runs; this branch aborted 6/6 while at 11.10.0; `better-sqlite3@12.11.1` gave 0 aborts in 7
+  consecutive full runs (113/113 each).
+- Gates: `pnpm test` 113/113 x3, `pnpm lint`, `pnpm typecheck`, `pnpm format:check`, `pnpm audit`
+  (0 findings), `pnpm install --frozen-lockfile` clean. CI `verify` PASS run 46639979155 at
+  `94fe9de`. Remote SHA verified equal to local.
+- `cross-spawn ^7.1.0` override `-x` cherry-picked from #215 (`f37f4c7`) so the branch is
+  audit-clean standalone; expect a trivial conflict when either PR lands second.
+- Review: cycle-run read-only **ACCEPT**, `management/M01_TECH002_REVIEW_RECORD.md`, F1-F5
+  non-blocking (partial-verify blind spot before the anchor, zeros-`previous_hash` genesis skip,
+  major version bump, duplicate override commit, lockfile prettier noise). Independent review of
+  #217 still owed — the auditor tool was not available this cycle.
+- Resource usage: ~42 min wall, one branch, no background jobs. Remaining: review + owner merge
+  decision on #217 (with #214/#215), TECH-004 direction, M02 IdP pick. No merge, deploy, live call,
+  spend or publication this cycle.
+- Telegram: not sent — last digest 2026-12-01T08:48Z, window ends 14:48Z; documented fixes, not a
+  milestone acceptance. Next digest window opens 14:48Z.

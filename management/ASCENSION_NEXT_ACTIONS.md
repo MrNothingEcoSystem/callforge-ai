@@ -19,3 +19,16 @@ M02 PR #7: independent audit ACCEPT WITH FOLLOW-UPS; SEC-002 + part of SEC-003 f
 ## Gates needing owner
 
 EXT-001..EXT-009 unchanged (see ASCENSION_BLOCKERS.md). No merge/deploy/live-call/paid action taken.
+
+## Cycle 242 — TECH-002 bundle closed on PR #217, TECH-006 root-caused
+
+`fix/tech-002-audit-followups` (`94fe9de`, draft PR #217) closes issues #2, #4, #5 and #6 and
+fixes TECH-006 (better-sqlite3 11.x finalizer SIGABRT on Node 24; 12.11.1 is clean at 0/7 aborts).
+Gates 113/113 x3, lint, typecheck, format, audit clean, CI `verify` PASS. Cycle-run review ACCEPT
+(`management/M01_TECH002_REVIEW_RECORD.md`) with F1-F5 non-blocking.
+
+Next, in priority order:
+
+1. Independent review of #217, then the owner merge decision alongside #214/#215.
+2. Owner: TECH-004 direction (C recommended vs A/B-only); step 1 stays migration 0004 `sequence_number` + seam.
+3. Owner: M02 IdP pick for SEC-001 step 2 — still the hard gate on M02 acceptance and any exposure.
