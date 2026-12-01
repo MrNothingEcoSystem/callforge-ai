@@ -238,3 +238,24 @@ Next, in priority order:
 3. RFC 7592 management + CIMD + registry durability — all three still need the durability decision.
 4. Owner: M02 IdP pick for SEC-001 step 2 (settles whether this AS survives at all in prod).
 5. Owner: archival policy (#222 F1); TECH-004 direction; restore a working Codex login.
+
+## Cycle 254 — N1 simulate body reader (`fd7f185`, N1-test `69b44ab`)
+
+`fix/m09-dcr-hardening` `d3d914a` (PR #225, still draft, still stacked on #224) closes N1 from
+`management/M09_DCR_BODY_CAP_REVIEW.md`: `handleSimulateCall`/`handleSimulateConversation` accumulated the
+body as a string with no cap at all, so a multi-byte character split across TCP chunks still corrupted and
+nothing bounded an authenticated simulate POST. Both now go through `readJsonBody` (64 KB → 413 with
+`no-store`, raw chunk buffering, 400 on malformed JSON instead of the unhandled rejection that hung the
+request, 400 instead of a `TypeError` 500 on a JSON `null` body); `guard()` still precedes the read. Six
+tests, four failing on the parent; suite 187/187 x3, lint/tsc/format/audit clean. Independent read-only
+review ACCEPT at `fd7f185` with N1-N4 non-blocking; N1 remediated at `69b44ab`
+(`management/M09_SIMULATE_BODY_N1_REVIEW.md`).
+
+Next, in priority order:
+
+1. Owner merge decision unchanged: #217, #219, #220, #221, #222, #223, #224, then #225.
+2. N2: pin guard-before-read ordering (unauthenticated request with a garbage body must answer 401 and not
+   buffer). Then F8/F10/F11/F13/F14/F15/F18.
+3. RFC 7592 management + CIMD + registry durability — all three need the durability decision.
+4. Owner: M02 IdP pick for SEC-001 step 2 (settles whether this AS survives at all in prod).
+5. Owner: archival policy (#222 F1); TECH-004 direction; restore a working Codex login.

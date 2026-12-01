@@ -387,3 +387,29 @@
   the registry-durability decision; merge ordering and the IdP pick stay owner-gated.
 - Telegram: not sent — last digest 19:06Z, next window opens 01:06Z; this is review-finding remediation,
   not a milestone acceptance or gate failure.
+
+## Cycle 254 — 2026-12-01T20:02Z–20:22Z — N1 simulate body reader
+
+- Sync check: `origin/main` `28c9040` is an ancestor of HEAD; `fix/m09-dcr-hardening` opened level with its
+  remote at `61df236`. One write lease, no legacy-repo writes.
+- Task (cycle 253 item 2 lead, N1 from the `133f64a` review): both `/simulate` handlers did `body += chunk`
+  in a loop — the same per-chunk decode bug as the OAuth routes (U+FFFD on a split multi-byte character)
+  and no cap whatsoever behind auth.
+- Change `fd7f185`: both handlers route through `readJsonBody` (byte cap 64 KB → 413 `invalid_request`
+  with `no-store`, raw `Buffer` chunks decoded once, malformed JSON 400 instead of an unhandled rejection
+  that left the request hanging, JSON `null` 400 instead of a `TypeError` 500 via a
+  `typeof body === 'object'` guard). `guard()` still runs before the read.
+- Tests: 6 new in `tests/n1-simulate-body.test.mjs` — chunk-split emoji round-tripped through the DB,
+  exactly 65536 bytes (201) vs 65537 (413), malformed JSON 400 on both handlers, conversation-side
+  413/400 + `no-store`, JSON `null` 400, fixture smoke. Four fail on the parent (verified). Suite 187/187
+  x3, eslint 0, tsc, prettier, `pnpm audit --prod` clean.
+- Independent review (separate read-only session, detached worktree, exact SHA): ACCEPT, no blocking
+  finding, N1-N4 non-blocking; its own N1 (asymmetric conversation coverage) fixed at `69b44ab`.
+  Record `management/M09_SIMULATE_BODY_N1_REVIEW.md`.
+- Heads: `fd7f185` (fix), `69b44ab` (N1 test), `d3d914a` (review record). PR #225 remains draft on #224.
+- Nothing merged, deployed, activated, spent or published.
+- Resource use: ~20 min wall, ~95k tokens, one worktree, one write branch, one reviewer session, no paid
+  calls.
+- Remaining work estimate: N2 + F8/F10/F11/F13/F14/F15/F18 ≈ 1 cycle; RFC 7592/CIMD/durability ≈ 1 cycle
+  each, gated on the owner durability decision. Merge order and the IdP pick stay owner-gated.
+- Telegram: not sent — last digest 19:06Z; next window 01:06Z. This is review-finding remediation.
