@@ -258,3 +258,8 @@
   `resource_documentation` path is a placeholder (`/docs/mcp`), and MCP `/mcp` itself is on #192.
 - Nothing merged, deployed, activated, spent or published.
 - Resource use: ~23 min wall, ~80k tokens, one branch, no worktree, no background jobs, no paid calls.
+- Review: read-only probes P1-P7 in a detached worktree at `6335b8e` (legacy audit token accepted,
+  resource-bound token accepted, forged foreign `aud` 401, unauthenticated discovery 200, metadata
+  secret-free) — **ACCEPT**, no blocking finding; F1 trailing-slash rejection, F2 host-case rejection,
+  F3 no `aud` echo at authorize are non-blocking (`management/M09_RFC8707_RESOURCE_REVIEW.md`).
+- Heads: `6335b8e` (code + ledger), `e139bef` (cycle docs); PR #223 (draft, stacked on #222).

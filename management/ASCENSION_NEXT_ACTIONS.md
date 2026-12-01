@@ -152,6 +152,9 @@ Next, in priority order:
 
 1. Owner merge decision, in order: #217, #219, #220, #221, #222, then this branch (retarget each as its
    parent lands).
-2. DCR/CIMD (§7B) — now the last unbuilt OAuth conformance item before the real IdP swap.
+2. F1/F2 follow-up (normalize the asserted resource to its canonical origin+path before comparison
+   and storage, so trailing slashes and host case stop 400ing), then DCR/CIMD (§7B) — the last unbuilt
+   OAuth conformance item before the real IdP swap. Review: `management/M09_RFC8707_RESOURCE_REVIEW.md`
+   (ACCEPT, F1-F3 non-blocking).
 3. Owner: M02 IdP pick for SEC-001 step 2 (also fixes the `callforge` opaque issuer).
 4. Owner: archival policy (#222 F1); TECH-004 direction.

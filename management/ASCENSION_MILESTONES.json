@@ -152,7 +152,19 @@
         "constraint": "resource URL only exists when CALLFORGE_PUBLIC_URL is set; otherwise the opaque callforge-api audience and v0.2 behaviour are preserved",
         "open": "real IdP issuer (SEC-001), DCR/CIMD, aud set on the authorize response body",
         "state": "draft, stacked on #222",
-        "tests": "146/146 x3"
+        "tests": "146/146 x3",
+        "review": {
+          "date": "2026-12-01",
+          "verdict": "ACCEPT for merge consideration",
+          "head": "6335b8e",
+          "record": "management/M09_RFC8707_RESOURCE_REVIEW.md",
+          "blocking_findings": 0,
+          "non_blocking": [
+            "F1 trailing-slash resource rejected",
+            "F2 uppercase host rejected",
+            "F3 aud not echoed at authorize"
+          ]
+        }
       }
     },
     {
