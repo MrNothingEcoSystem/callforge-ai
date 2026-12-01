@@ -112,3 +112,4 @@
 - Review: independent pass still owed; cycle-run self-check only. N1 stays inherent, N3 deferred to #8.
 - Resource usage: ~19 min wall, one worktree, no background jobs. Remaining: owner merge on #217/#218,
   TECH-004 direction, M02 IdP pick. No merge, deploy, live call, spend or publication.
+- Telegram: not sent — last digest 2026-12-01T08:48Z (next window opens 14:48Z) and the cycle 243 approval request is already with the owner; no milestone acceptance or new blocker this cycle.
