@@ -106,3 +106,6 @@ step 2 owner-gated). Base `47e0404` (M02 identity head, PR #212), branch
   `pnpm audit` clean, only cross-spawn version changed.
 - Gates re-run on `f37f4c7`: audit clean, 153/153, typecheck, lint, format all clean; CI `verify`
   PASS (run 46610005803). PR #214 head `f37f4c7`.
+- Telegram: sent 2026-12-01T08:48Z to `telegram:8400775109` (`hermes send` returned `sent`) — fixed
+  gate + critical advisory qualifies, and the digest window was long past (last entry 2026-11-28).
+- Head `48e459e`, CI `verify` PASS (run 46610282544). Remote SHA verified equal to local.

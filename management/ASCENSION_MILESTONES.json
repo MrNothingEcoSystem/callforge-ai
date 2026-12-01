@@ -46,8 +46,8 @@
         "status": "implemented 2026-12-01 — migration 0013, both read paths, 9 tests",
         "branch": "fix/sec003-f3-fixture-tenant-scoping",
         "pr": 214,
-        "sha": "4c289fb",
-        "ci": "pass (run 46610005803 on f37f4c7; docs-only commit follows)"
+        "sha": "48e459e",
+        "ci": "pass (run 46610282544 on 48e459e)"
       }
     },
     {
