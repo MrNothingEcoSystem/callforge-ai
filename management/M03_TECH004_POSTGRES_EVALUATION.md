@@ -13,7 +13,7 @@ No engine change is proposed in this cycle; this is the design deliverable that 
 | Schema              | 3 forward-only SQL migrations, TEXT UUID PKs, CHECK constraints, UNIQUE dedup keys, FK cascades | `db/migrations/0001..0003`                                   |
 | Migration runner    | SHA-256 checksum per file, one transaction per migration, drift is a hard failure               | `db/migrate.mjs:12-45`                                       |
 | Atomicity units     | `db.transaction()` for state transition + outbox enqueue + audit insert                         | `workflow/stateMachine.mjs:61`, `workflow/dispatcher.mjs:32` |
-| Claim path          | Single `UPDATE … RETURNING` with lease expiry                                                   | `workflow/outbox.mjs:37-52`, `workflow/quota.mjs:65-88`      |
+| Claim path          | Single `UPDATE … RETURNING` with lease expiry                                                   | `workflow/outbox.mjs:37-52`, `workflow/quota.mjs:70-83`      |
 | Audit chain head    | `SELECT event_hash … ORDER BY rowid DESC LIMIT 1`                                               | `audit.mjs:17`, `workflow/stateMachine.mjs:119`              |
 | Backup / restore    | `VACUUM INTO`, integrity_check, copy-based restore                                              | `scripts/backup.mjs:12-45`                                   |
 | Process model       | One Node process; dispatcher and HTTP server in the same process                                | `server.mjs:49-55`, `server.mjs:92`                          |
@@ -91,9 +91,9 @@ an async rewrite before any production driver exists.
 Adopt **C, staged, with B as the bridge**, and do **not** switch engines this milestone:
 
 1. Now (this milestone, cheap): introduce an engine-neutral `Persistence` interface at the
-   call sites already using `getDatabase()`, and add the explicit `seq`/`sequence_number` column
-   to `audit_events` + `call_events` so no logic depends on `rowid`. Deliverable: schema
-   migration 0004 + refactor with unchanged SQLite behaviour and the existing 111 tests green.
+   call sites already using `getDatabase()`, and add an explicit `seq` column to
+   `audit_events` (`call_events` already carries `sequence_number`) so no logic depends on
+   `rowid`. Deliverable: schema migration 0004 + refactor with unchanged SQLite behaviour and the existing 111 tests green.
 2. Before M05 provider wiring: run B — a single dedicated dispatcher process with its own DB
    handle, which also exercises the lease path under true process separation.
 3. At the M12 pre-production gate: decide C's Postgres build on measured data (below). If
