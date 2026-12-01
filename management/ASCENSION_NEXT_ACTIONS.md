@@ -225,8 +225,7 @@ Next, in priority order:
 `readJsonBody` carry-over: chunks are buffered raw and decoded once, so a multi-byte character split
 across TCP chunks no longer becomes U+FFFD, and the 64 KB cap now counts bytes received instead of
 re-encoded string length. Buffered chunks are dropped once the body is known to be oversize. The
-capacity 503 now carries `Retry-After: 60` (and `sendOAuthError` emits the header for 503 as well as
-429) instead of inviting an immediate retry into a full registry; the cap is injectable so the 503
+capacity 503 now carries `Retry-After: 60` (and `sendOAuthError` emits the header for 503 as well as 429) instead of inviting an immediate retry into a full registry; the cap is injectable so the 503
 path has a test. Three regression tests, all failing on the parent commit; suite 181/181 x3, gates
 clean, CI `verify` PASS run 46726176108; independent read-only review ACCEPT at the exact SHA with
 N1-N4 non-blocking (`management/M09_DCR_BODY_CAP_REVIEW.md`).
