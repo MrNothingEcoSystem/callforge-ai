@@ -100,3 +100,44 @@ Next, in priority order:
    visible in a neighbouring tenant's slice; checkpoints give deletion coverage per tenant.
 3. Then M09 step 1/2 (Streamable HTTP transport, discovery docs) — token and verify surfaces merged.
 4. Owner: TECH-004 direction; Owner: M02 IdP pick for SEC-001 step 2. Issue #190 still open.
+
+## Cycle 247 — issue #190 archival checkpoints (draft PR #222)
+
+`fix/audit-archival-checkpoints` (`1a8b2c6`, `c6454c6`; draft PR #222, stacked on #221) closes issue
+#190 (follow-up R1 from the PR #189 review): a truncated chain now verifies from a persisted,
+hash-chained checkpoint whose head equals the boundary `previous_hash`, instead of failing after the
+oldest row is archived. Migration 0004 adds `audit_checkpoints` (global and per-tenant scope);
+`verifyChain` reports `truncated` + `anchored_at_checkpoint`, still rejects a boundary resealed to the
+genesis hash, and falls back to today's reported break when no intact checkpoint covers the boundary.
+`audit_events` stays retention-protected — no automatic archival driver exists yet.
+Gates 139/139 x3, lint/typecheck/format/audit clean, CI `verify` PASS (`b1a51de`, run 46680523469);
+review ACCEPT with F1-F4 non-blocking (`management/M01_ARCHIVAL_CHECKPOINTS_REVIEW.md`).
+
+Next, in priority order:
+
+1. Owner merge decision, in order: #217, #219, #220, #221, then #222 (retarget each to `main` as its
+   parent lands).
+2. Owner: archival policy (retention window + who runs checkpointing) — F1 makes an automated driver
+   depend on it. Until then checkpoints are manual.
+3. Then M09 step 1/2 (Streamable HTTP transport, discovery docs) — token, verify and archival slices
+   are now settled in drafts.
+4. Owner: TECH-004 direction; Owner: M02 IdP pick for SEC-001 step 2.
+
+## Cycle 248 — merge-queue survey (no code branch opened)
+
+60 draft PRs are open and the 2026-11-09 merge graph listed only three of them; M09 "step 1/2" was
+also stale next-action text (the transport already exists on #192). Surveyed the whole queue with
+`git merge-tree` and recorded it in `management/MERGE_SEQUENCE_2026-12-01.md`: 59/59 branches merge
+clean onto `origin/main`, 19 conflict in code files against the stack tip, five are duplicates of
+newer branches (#189→#217, #191→#220, #218→#219, #193→#217, #213→#214), and migration number 0004 is
+claimed by both #222 and #196 (0013 by #214). TECH-019 recorded.
+
+Next, in priority order:
+
+1. Owner: close the five superseded PRs (#189, #191, #218, #193, #213) — that removes the
+   `audit.mjs`/`tools/index.mjs` triple-write before any merge.
+2. Owner merge authorization in the recorded groups: A docs, B #217→#219→#220→#221→#222,
+   C #212→#214, D #194/#215/#216, E #197…#210, F #192 after #220, G #196 last with the 0004
+   renumber.
+3. Owner: archival policy (#222 F1), TECH-004 direction (#216/#196), SEC-001 issuer for #212.
+4. After #220 merges, rebase #192 onto the merged token surface and take the better-sqlite3 12 bump.

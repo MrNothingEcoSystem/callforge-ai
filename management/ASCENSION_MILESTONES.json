@@ -2,7 +2,7 @@
   "program": "CALLFORGE OMEGA — Project Ascension",
   "directive_version": "1.0",
   "canonical_repository": "MrNothingEcoSystem/callforge-ai",
-  "updated_at": "2026-12-01T13:50:00Z",
+  "updated_at": "2026-12-01T15:45:00Z",
   "milestones": [
     {
       "id": "M00",
@@ -130,6 +130,18 @@
         "ci": "pass (run 46665136574 on ca7a0af)",
         "review": "cycle-run read-only pass — 1 gap found (unscoped audit read) and fixed in 1f47e38; ACCEPT (management/M01_ISSUE8_TOOL_AUTHZ_REVIEW.md)",
         "open": "verify_chain still global-chain; tenant_id still in schemas; real IdP = SEC-001 gate"
+      },
+      "tech018": {
+        "date": "2026-12-01",
+        "branch": "fix/audit-archival-checkpoints",
+        "pr": 222,
+        "sha": "09ce817c78791f057e532995587d3e9fd6b4a318",
+        "verdict": "removes the issue #190 reported-break on archived rows via verified checkpoints; review ACCEPT, F1-F4 non-blocking; no archival driver (owner policy)",
+        "tests": "suite 139/139 x3; CI verify PASS run 46680523469",
+        "blockers": [
+          "owner archival policy",
+          "owner merge decision in stack order #217/#219/#220/#221/#222"
+        ]
       }
     },
     {

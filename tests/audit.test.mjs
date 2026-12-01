@@ -36,6 +36,7 @@ describe('Audit Logger', () => {
   beforeEach(async () => {
     const db = getDatabase();
     db.prepare('DELETE FROM audit_events').run();
+    db.prepare('DELETE FROM audit_checkpoints').run();
     db.prepare('DELETE FROM tenants').run();
     testTenantId = generateId();
     db.prepare('INSERT INTO tenants (id, name, settings) VALUES (?, ?, ?)').run(
@@ -397,6 +398,160 @@ describe('Audit Logger', () => {
       const partial = await auditLogger.verifyChain(mine[1].id, { tenantId: testTenantId });
       expect(partial.valid).toBe(true);
       expect(partial.events_checked).toBe(2);
+    });
+  });
+
+  describe('#190 archival checkpoints', () => {
+    async function seed(count, tenantId = testTenantId) {
+      const logged = [];
+      for (let i = 0; i < count; i++) {
+        logged.push(
+          await auditLogger.log({
+            tenant_id: tenantId,
+            event_type: `archival_${i}`,
+            actor_type: 'system',
+            action: 'test',
+          }),
+        );
+      }
+      return logged;
+    }
+
+    async function deleteOldest(count) {
+      const db = getDatabase();
+      db.prepare(
+        'DELETE FROM audit_events WHERE rowid IN (SELECT rowid FROM audit_events ORDER BY rowid ASC LIMIT ?)',
+      ).run(count);
+    }
+
+    it('verifies a truncated chain when a checkpoint covers the archived rows', async () => {
+      await seed(2);
+      const checkpoint = await auditLogger.checkpoint();
+      expect(checkpoint.id).toBeDefined();
+      await seed(2);
+      await deleteOldest(2);
+
+      const result = await auditLogger.verifyChain();
+      expect(result.valid).toBe(true);
+      expect(result.truncated).toBe(true);
+      expect(result.anchored_at_checkpoint).toBe(checkpoint.id);
+      expect(result.events_checked).toBe(2);
+    });
+
+    it('still reports a break when rows are deleted without a checkpoint', async () => {
+      await seed(4);
+      await deleteOldest(1);
+
+      const result = await auditLogger.verifyChain();
+      expect(result.valid).toBe(false);
+      expect(result.truncated).toBeUndefined();
+      expect(result.errors[0].error).toBe('Hash chain broken');
+    });
+
+    it('catches a boundary row resealed to the genesis hash', async () => {
+      await seed(2);
+      await auditLogger.checkpoint();
+      const extra = await seed(2);
+      await deleteOldest(2);
+
+      const resealed = { ...extra[0], previous_hash: '0'.repeat(64) };
+      const { hashEventAsync } = await import('../store.mjs');
+      getDatabase()
+        .prepare('UPDATE audit_events SET previous_hash = ?, event_hash = ? WHERE id = ?')
+        .run(
+          resealed.previous_hash,
+          await hashEventAsync({
+            id: resealed.id,
+            tenant_id: resealed.tenant_id,
+            event_type: resealed.event_type,
+            actor_type: resealed.actor_type,
+            actor_id: resealed.actor_id,
+            action: resealed.action,
+            resource_type: resealed.resource_type,
+            resource_id: resealed.resource_id,
+            payload: resealed.payload,
+            previous_hash: resealed.previous_hash,
+            created_at: resealed.created_at,
+          }),
+          resealed.id,
+        );
+
+      const result = await auditLogger.verifyChain();
+      expect(result.valid).toBe(false);
+      expect(result.errors.some(e => e.error === 'Hash chain broken')).toBe(true);
+    });
+
+    it('still catches a tampered event after the checkpoint', async () => {
+      await seed(2);
+      await auditLogger.checkpoint();
+      const extra = await seed(2);
+      await deleteOldest(2);
+      getDatabase()
+        .prepare("UPDATE audit_events SET action = 'tampered' WHERE id = ?")
+        .run(extra[1].id);
+
+      const result = await auditLogger.verifyChain();
+      expect(result.valid).toBe(false);
+      expect(result.errors.some(e => e.error === 'Event hash mismatch')).toBe(true);
+    });
+
+    it('ignores a tampered checkpoint chain and reports the break', async () => {
+      await seed(2);
+      await auditLogger.checkpoint();
+      await seed(2);
+      await deleteOldest(2);
+      getDatabase().prepare('UPDATE audit_checkpoints SET chain_head_hash = ?').run('f'.repeat(64));
+
+      const result = await auditLogger.verifyChain();
+      expect(result.valid).toBe(false);
+      expect(result.truncated).toBeUndefined();
+    });
+
+    it('chains checkpoints per scope and verifies them independently', async () => {
+      await seed(2);
+      const global1 = await auditLogger.checkpoint();
+      const global2 = await auditLogger.checkpoint();
+      expect(global2.previous_checkpoint_hash).toBe(global1.checkpoint_hash);
+
+      const tenantCp = await auditLogger.checkpoint(testTenantId);
+      expect(tenantCp.previous_checkpoint_hash).toBe('0'.repeat(64));
+
+      expect((await auditLogger.verifyCheckpoints()).valid).toBe(true);
+      expect((await auditLogger.verifyCheckpoints(testTenantId)).valid).toBe(true);
+
+      const db = getDatabase();
+      db.prepare('UPDATE audit_checkpoints SET tenant_event_count = 99 WHERE id = ?').run(
+        tenantCp.id,
+      );
+      expect((await auditLogger.verifyCheckpoints()).valid).toBe(true);
+      expect((await auditLogger.verifyCheckpoints(testTenantId)).valid).toBe(false);
+      expect((await auditLogger.verifyCheckpoints()).valid).toBe(true);
+      void db;
+    });
+
+    it('anchors a tenant-scoped verify at that tenant checkpoint', async () => {
+      const logged = await seed(2);
+      const checkpoint = await auditLogger.checkpoint(testTenantId);
+      expect(checkpoint.chain_head_hash).toBe(logged[1].event_hash);
+
+      await seed(2);
+      await deleteOldest(2);
+
+      const result = await auditLogger.verifyChain(null, { tenantId: testTenantId });
+      expect(result.valid).toBe(true);
+      expect(result.truncated).toBe(true);
+      expect(result.anchored_at_checkpoint).toBe(checkpoint.id);
+    });
+
+    it('anchors a scoped verify from a global checkpoint when the hash matches', async () => {
+      await seed(2);
+      await auditLogger.checkpoint();
+      await seed(2);
+      await deleteOldest(2);
+
+      const result = await auditLogger.verifyChain(null, { tenantId: testTenantId });
+      expect(result.valid).toBe(true);
+      expect(result.anchored_at_checkpoint).toBeDefined();
     });
   });
 

@@ -172,3 +172,62 @@
   not a milestone acceptance. Next digest window opens 18:30Z.
 - Resource use: ~16 min wall, ~75k tokens, one branch, one throwaway worktree (removed), no background
   jobs, no paid calls.
+
+## Cycle 247 — 2026-12-01T15:26-15:45Z — issue #190 archival checkpoints (PR #222)
+
+- Sync: `git fetch`; `origin/main` `28c9040` unchanged; stacked tip `fix/tenant-scoped-audit-verify`
+  at `c785b45`, remote-equal, clean. New branch `fix/audit-archival-checkpoints` cut from that tip —
+  one write lease, #217-#221 untouched.
+- Toolchain: Node v24.11.1 + pnpm 12.18.0 from the pinned scratch toolchain.
+- Task: #190, the follow-up coupled to cycle 246's F1 and the only open audit-layer item; everything
+  else left is an owner gate.
+- Implementation: migration 0004 `audit_checkpoints` (global + per-tenant scope, `chain_head_*` anchor,
+  per-scope checkpoint hash chain); `logger.checkpoint()` / `logger.verifyCheckpoints()`;
+  `verifyChain()` seeds a truncated boundary only from a verified checkpoint whose head equals the
+  boundary `previous_hash`, reports `truncated`/`anchored_at_checkpoint`, still rejects a zeros-reseal
+  at the boundary, and falls back to the reported break when no intact checkpoint covers it. A
+  matching global checkpoint also anchors a tenant slice (hash match is the proof).
+- Tests: 8 new regression tests (anchor after truncation, no-checkpoint fallback, zeros reseal, tamper
+  after anchor, tampered checkpoint chain, per-scope chaining, tenant anchor, global-as-tenant anchor).
+  Suite 139/139 x3 (131 + 8).
+- Gates: lint, typecheck, format:check, audit (0 findings) clean; CI `verify` PASS at `b1a51de`
+  (run 46680523469). One intermediate CI failure was formatting only (`.md` not prettified), fixed in
+  `b1a51de`.
+- Review: cycle-run read-only probes in a detached worktree (P1-P6: truncated anchor, tenant slice,
+  foreign tenant intact, post-anchor tamper caught, checkpoint-row tamper detected) — **ACCEPT**, no
+  blocking finding, F1-F4 non-blocking (`management/M01_ARCHIVAL_CHECKPOINTS_REVIEW.md`).
+- Not done by design: `audit_events` stays in `RETENTION_PROTECTED`; there is no checkpoint scheduler,
+  and a checkpoint must be taken at the boundary before archiving (F1), so the driver needs the owner
+  archival policy.
+- Estimates unchanged: M09 build still ~3 cycles after transport work. Nothing merged, deployed,
+  activated, spent or published.
+- Telegram: not sent — last digest 2026-12-01T12:30Z, next window opens 18:30Z; documented fix, not a
+  milestone acceptance.
+- Resource use: ~19 min wall, ~95k tokens, one branch, one throwaway worktree (removed), no background
+  jobs, no paid calls.
+
+## Cycle 248 — 2026-12-01T16:06-16:38Z — merge-queue survey, ledger correction (PR #222 branch)
+
+- Sync: `git fetch`; `origin/main` `28c9040` unchanged; local `fix/audit-archival-checkpoints` =
+  `d279530`, clean, remote-equal. No new branch — this cycle is docs-only on the stack tip.
+- Toolchain: Node v24.11.1 + pnpm 12.18.0 from the pinned scratch toolchain.
+- Selection: all open issues (#1/#2/#4/#5/#6/#8/#190) are already fixed on draft branches and every
+  remaining next-action is an owner gate, so the unblocked work is the owner's merge decision
+  itself — and the recorded merge graph was from cycle 1 and covered 3 of 60 open PRs.
+- Deliverable `management/MERGE_SEQUENCE_2026-12-01.md`: `git merge-tree --write-tree --name-only`
+  of all 59 other open branches against `origin/main` (59/59 clean) and against this tip (19 code
+  conflicts, 54 total once append-only ledger files count), ancestry checks proving five duplicate
+  branches, and an enumeration of migration filenames showing 0004 claimed by both #222 and #196 and
+  0013 by #214. Recorded groups, hazards and the still-gated items; nothing merged.
+- Tests: `pnpm test` 139/139 (14 files), `format:check` clean after prettier on the new doc. Docs
+  only, so lint/typecheck/audit were not re-run.
+- Ledger: TECH-019 added, next-actions and this log entry written; the stale "M09 step 1/2 next"
+  line is corrected (transport already exists on #192).
+- Heads: `edf6bf1` (survey + ledger), `98c00cd` (prettier on the blocker row, remote-equal); CI
+  `verify` SUCCESS run 46687778461 at `98c00cd`; PR #222 comment
+  `#issuecomment-7317132979`.
+- Telegram: not sent — last digest 2026-12-01T12:30Z, window opens 18:30Z, and this is a survey,
+  not a milestone acceptance or failed gate.
+- Resource use: ~30 min wall, ~70k tokens, no worktree, no background jobs, no paid calls.
+  Remaining work unchanged: M09 completion waits on SEC-001 sign-off + the #220 merge; then §7B
+  DCR/CIMD, discovery `iss`, F19 shim, §7G interop.
