@@ -25,6 +25,7 @@
 | TECH-005 | CALLFORGE dispatcher not yet proven over 2 cycles | Soak landed on #215 (`7eb3a6c`), review pending                                                                      | Independent review of #215                                        |
 
 Engineering continues on independent work whenever a gate is blocked.
+| TECH-006 | Pre-existing SIGABRT worker flake in `tests/m03-2-http-webhook.test.mjs` (3/9 local runs 2026-12-01; reruns green) | Open, reproduced | Isolate cause (child process/socket leak) before M03 closure |
 
 ## Cycle 1 security audit (2026-11-09, PR #7 head ac0adcb)
 

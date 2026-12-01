@@ -56,3 +56,31 @@
   `c27d3e9` (46616443173). Remote SHA verified equal to local. PR #215 draft, MERGEABLE.
 - Telegram: not sent — last digest 2026-12-01T08:48Z (6 h window ends 14:48Z) and this is not a
   milestone acceptance; M03 stays open.
+
+## Cycle 241 (2026-12-01) — TECH-004 persistence engine evaluation
+
+- Sync: `git fetch`; `origin/main` = `28c9040`, local checkout was clean and ahead only on
+  `verify/m03-2-durability-soak` (= PR #215 head `02e0fdf`, remote SHA verified equal).
+- Toolchain: Node v24.11.1 from `/root/.hermes/cache/scratch/node24/bin`, corepack pnpm 12.18.0.
+- Task: TECH-004 (last unblocked M03 item). Design deliverable, no engine code change:
+  `management/M03_TECH004_POSTGRES_EVALUATION.md` on `design/tech-004-postgres-evaluation` (PR
+  #216). Records 10 concrete portability hotspots with file refs (`rowid` chain ordering,
+  `datetime('now')` defaults, `VACUUM INTO`, `IS ?` NULL semantics, scalar `MAX`, synchronous
+  transactions, single-writer migration runner, PRAGMA block, async `pg` conversion), the
+  requirement→engine mapping, and the trigger list. Recommends option C staged (adapter seam +
+  `audit_events.seq` now, dedicated dispatcher process before M05, Postgres only at M12 triggers).
+- Cycle-run read-only review: **ACCEPT**, record `M03_TECH004_REVIEW_RECORD.md`; 3 factual
+  findings (line-count arithmetic, quota ref range, `call_events` already sequenced) fixed
+  pre-merge, no blocking finding. Ledgers updated: TECH-004 blocked→pending owner decision, M03
+  blockers rewritten, next actions/progress appended.
+- Gates: `pnpm test` 111/111, lint, typecheck, `format:check`, `pnpm audit` clean. CI `verify`
+  PASS run 46633391983 at `bd5360e`. Remote SHA verified equal to local.
+- Flake: pre-existing F4 reproduced — `tests/m03-2-http-webhook.test.mjs` aborted a worker with
+  SIGABRT on 3 of 9 local runs today (2 cold-start, 1 mid-cycle); immediate rerun green each time
+  and the same file passes in isolation. Needs its own fix task (TECH-006 below), not caused by
+  this doc branch.
+- Resource usage: ~28 min wall, one branch, no background jobs. Remaining: owner decision on
+  TECH-004 (C vs A/B-only); M02 IdP pick (SEC-001) and #214/#215 merges unchanged; no merge,
+  deploy, live call, spend or publication this cycle.
+- Telegram: not sent — last digest 2026-12-01T08:48Z, 6 h window ends 14:48Z; this is a decision
+  request tracked in PR, not a milestone acceptance. Next digest window opens 14:48Z.
