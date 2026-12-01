@@ -41,3 +41,10 @@ Scope escalation is closed on the wired path (registered-subset cap intersected 
 - Head `ef40b82`: F1-F4 plus the null-body 400. Six new tests (loopback port accepted, wrong loopback path rejected, https port still significant, no-store on both responses, `client_secret_expires_at: 0`, null body 400).
 - Suite 164/164 x3, eslint, tsc, prettier clean.
 - F5-F20 remain open as recorded above; none of them blocks merge consideration.
+
+## Post-remediation verification (read-only, detached worktree at `392c483`)
+
+P1 loopback any-port accepted; P2 wrong loopback path still 400; P3 https port still significant;
+P4 `client_secret_expires_at: 0` present; P5 implicit sim refused under `SIMULATION_MODE=false`;
+P6 null body returns the 400 shape; P7/P8 `no-store` + `Pragma: no-cache` on registration and token
+responses. All eight PASS — the fixes are real and not over-broad.

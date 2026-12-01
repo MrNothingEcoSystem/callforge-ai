@@ -27,6 +27,10 @@
 - Issue #3 closed (graceful stop fix merged into M02 branch); issue #8 filed for MCP surface (F3).
 - M03-1 implemented on draft PR #9 (head `dec034e`, 66/66 tests, CI PASS): versioned migrations, outbox, state machine, webhook inbox, quota/retention hooks, backup/restore. PostgreSQL deferred with documented rationale.
 - Cycle 1's docs branch `docs/ascension-cycle-001` had no PR; its verified content committed to main instead; orphan branch removed.
+- Verification: read-only probes P1-P8 in a detached worktree at `392c483` (loopback any-port accepted,
+  wrong loopback path 400, https port still significant, `client_secret_expires_at: 0`, sim refused on
+  non-sim, null body 400 shape, no-store on both responses) — all PASS. CI `verify` PASS run
+  46710484703 on `392c483`; `format:check` failure on the milestone JSON fixed at that head.
 - Remaining work estimate: M03-2 (dispatcher loop + counters) ~1 focused session; SEC-001 IdP decision is owner-gated (EXT-004-adjacent), unestimable until decided; M04 register is research-only, parallelizable.
 
 ## Cycle 242 (2026-12-01 11:44Z) — TECH-002 audit follow-ups fixed, TECH-006 root-caused
@@ -314,6 +318,10 @@
   one read-only background reviewer, no worktrees, no paid calls.
 - Telegram: not sent — last digest 2026-12-01T12:30Z, next window 18:30Z; review-finding remediation is
   not a milestone acceptance.
+- Verification: read-only probes P1-P8 in a detached worktree at `392c483` (loopback any-port accepted,
+  wrong loopback path 400, https port still significant, `client_secret_expires_at: 0`, sim refused on
+  non-sim, null body 400 shape, no-store on both responses) — all PASS. CI `verify` PASS run
+  46710484703 on `392c483`; `format:check` failure on the milestone JSON fixed at that head.
 - Remaining work estimate: F5-F7/F19 hardening ~1 cycle; F8-F20 details ~1 cycle; 7592+CIMD ~1 cycle
   gated on the durability decision. Branch is then OAuth-conformance complete short of the owner IdP
   pick (SEC-001).
