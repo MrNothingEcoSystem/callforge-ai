@@ -123,3 +123,21 @@
   direction, M02 IdP pick; then #8. No merge, deploy, live call, spend or publication this cycle.
 - Telegram: not sent — last digest 2026-12-01T12:30Z (approval request), window ends 18:30Z; this is a
   documented follow-up, not a milestone acceptance. Next digest window opens 18:30Z.
+
+## Cycle 245 — 2026-12-01T14:10-14:20Z — issue #8 MCP tool authorization (PR #220)
+
+- Sync: `origin/main` `28c9040`; branch base `09b26ff` (#219 head, stacked), 0 behind local work.
+  Node v24.11.1 + pnpm from the pinned scratch toolchain; corepack present.
+- Task: highest unblocked item — issue #8 was next after the owner-gated #217/#219 merges.
+- Delivered on `fix/issue-8-mcp-tool-authz`: new `tools/authz.mjs` (tenant from `validateAccessToken`,
+  `TOOL_SCOPES` enforcement, fail-closed 401, dev-token gate, `onboard_tenant` tenant-free), `register()`
+  wrapper over all 11 tools, real `requireScopes()` in `auth.mjs`, `tests/tool-authz.test.mjs`.
+- Review (read-only) found `access_audit_log`'s optional `tenant_id` still produced a global read. Fixed
+  in `1f47e38` via `TENANT_DEFAULTED_TOOLS` + test; recorded in `management/M01_ISSUE8_TOOL_AUTHZ_REVIEW.md`.
+- Gates: 124/124 x3, lint, typecheck, prettier, audit clean; CI `verify` PASS (run 46664715538 at
+  `d0fab77`; re-run pending on `1f47e38`). Commits `d0fab77`, `1f47e38`; draft PR #220.
+- Remaining from this track: `verify_chain` is still a single global chain; `tenant_id` still in schemas;
+  real IdP is the SEC-001 owner gate. Estimates unchanged: M09 build ~3-4 cycles after transport work.
+- Nothing merged, deployed, activated, spent or published. Telegram: not sent — last digest
+  2026-12-01T12:30Z, window ends 18:30Z, and this is a documented fix, not a milestone acceptance.
+- Resource use: ~10 min, ~90k tokens, no paid calls.
