@@ -140,3 +140,35 @@
 - Nothing merged, deployed, activated, spent or published. Telegram: not sent — last digest
   2026-12-01T12:30Z, window ends 18:30Z, and this is a documented fix, not a milestone acceptance.
 - Resource use: ~10 min, ~90k tokens, no paid calls.
+
+## Cycle 246 — 2026-12-01T14:49-15:05Z — tenant-scoped `verify_chain` (PR #221)
+
+- Sync: `git fetch`; `origin/main` `28c9040` unchanged; base branch `fix/issue-8-mcp-tool-authz` at
+  `583ed12`, remote-equal, clean. New branch `fix/tenant-scoped-audit-verify` cut from that tip
+  (stacked, not from main) — one write lease, #217/#219/#220 untouched.
+- Toolchain: Node v24.11.1 + pnpm 12.18.0 from the pinned scratch toolchain.
+- Task: the highest unblocked item from cycle 245 — `verify_chain` was still a single global chain, so a
+  tenant-scoped audit page verified other tenants' events (M09 §5 forbids cross-tenant verify). The
+  other open items are owner gates (#217/#219/#220 merges, TECH-004, M02 IdP).
+- Implementation: `verifyChain(fromEventId, { tenantId })`. Because `previous_hash` links globally, a
+  filtered page is not a chain: each checked row's expected predecessor is read from its true global
+  predecessor (rowid subquery), not from the previous row of the page, so interleaved tenants verify
+  clean and a zeros-`previous_hash` mid-chain forgery is still caught. Genesis skip survives only for a
+  genuine origin; an anchor owned by another tenant throws. `access_audit_log` passes its
+  token-defaulted `tenant_id`, so page scope and verify scope cannot diverge; token-less dev stays global.
+- Tests: 6 scoped regression tests in `tests/audit.test.mjs` (slice isolation, content tamper, zeros
+  reseal, cross-tenant tamper independence, foreign anchor, scoped partial) + 1 tool test asserting the
+  verify scope follows `tenant_id` and survives foreign tampering. 4 of the 7 fail on pre-fix code.
+- Gates: `pnpm test` 131/131 x3, `pnpm lint`, `pnpm typecheck`, `pnpm format:check`, `pnpm audit`
+  (0 findings), frozen install clean in a detached worktree; CI `verify` PASS run 46672324678 at
+  `5cf807d`. Commits `5cf807d` (code) and `0b94142` (review doc); remote SHA verified equal.
+- Review: cycle-run read-only pass in a detached worktree with 7 adversarial probes; **ACCEPT**, no
+  blocking finding, `management/M01_TENANT_SCOPED_VERIFY_REVIEW.md`. F1 (a tenant's own row deletion is
+  only visible in a neighbouring tenant's slice — coupled to #190 checkpoints), F2 (`chain_head` on a
+  partial page is not the chain head), F3 (dev mode stays global) are non-blocking.
+- Estimates unchanged: M09 build still ~3-4 cycles after transport work; #190 remains the deletion-
+  coverage track. Nothing merged, deployed, activated, spent or published.
+- Telegram: not sent — last digest 2026-12-01T12:30Z, window ends 18:30Z, and this is a documented fix,
+  not a milestone acceptance. Next digest window opens 18:30Z.
+- Resource use: ~16 min wall, ~75k tokens, one branch, one throwaway worktree (removed), no background
+  jobs, no paid calls.

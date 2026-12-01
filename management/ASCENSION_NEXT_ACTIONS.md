@@ -80,3 +80,23 @@ Next, in priority order:
 3. Then M09 step 1/2 (Streamable HTTP transport, discovery docs) once the token surface is merged.
 4. Owner: TECH-004 direction; Owner: M02 IdP pick for SEC-001 step 2.
 5. Issue #190 archival checkpoints remain open.
+
+## Cycle 246 — tenant-scoped `verify_chain` (PR #221)
+
+`fix/tenant-scoped-audit-verify` (`5cf807d`, draft PR #221, stacked on #220) closes the remaining
+audit-layer item from issue #8: `verify_chain` verified the global chain inside a tenant-scoped page,
+which M09 §5 forbids. `verifyChain(fromEventId, { tenantId })` now verifies only that tenant's rows,
+seeding each row's expected predecessor from its true _global_ predecessor (links cross tenants),
+rejecting foreign anchors, and keeping the genesis skip for genuine origins only.
+`access_audit_log` passes its token-defaulted `tenant_id` so page and verify scope agree.
+Gates 131/131 x3, lint/typecheck/format/audit clean, CI `verify` PASS (run 46672324678); read-only
+review ACCEPT with F1-F3 non-blocking (`management/M01_TENANT_SCOPED_VERIFY_REVIEW.md`).
+
+Next, in priority order:
+
+1. Owner merge decision, in order: #217, #219, #220, then #221 (retarget each to `main` as its parent
+   lands).
+2. F1 follow-up is coupled to issue #190 archival checkpoints: a tenant's own row deletion is only
+   visible in a neighbouring tenant's slice; checkpoints give deletion coverage per tenant.
+3. Then M09 step 1/2 (Streamable HTTP transport, discovery docs) — token and verify surfaces merged.
+4. Owner: TECH-004 direction; Owner: M02 IdP pick for SEC-001 step 2. Issue #190 still open.
