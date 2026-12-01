@@ -123,7 +123,7 @@
         "issue": 8,
         "pr": 220,
         "branch": "fix/issue-8-mcp-tool-authz",
-        "head": "ca7a0af (code head; docs follow to 926930f)",
+        "head": "code head ca7a0af; docs to f6ce575 (PR #220 tip)",
         "state": "draft, stacked on #219",
         "delivers": "token-derived tenant context, TOOL_SCOPES enforcement, fail-closed 401, dev-token gating, omitted tenant_id defaulted",
         "tests": "124/124 x3",
