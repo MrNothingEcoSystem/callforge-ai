@@ -437,3 +437,4 @@
   cycle each, gated on the owner durability decision. Merge order and the IdP pick stay owner-gated.
 - Telegram: not sent — last digest 19:06Z, next window opens 01:06Z; review-finding remediation, not a
   milestone acceptance or gate failure.
+- CI `verify` PASS run 46740928856 at `e75e46a`.
