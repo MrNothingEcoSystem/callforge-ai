@@ -90,18 +90,32 @@ export function createAuditLogger() {
     async verifyChain(fromEventId = null) {
       const db = getDatabase();
 
-      let query = 'SELECT * FROM audit_events ORDER BY rowid ASC';
-      const params = [];
+      // Genesis anchor for a full-chain verify; a partial verify starting mid-chain
+      // must be seeded from the real predecessor row, otherwise every mid-chain start
+      // reports a spurious "Hash chain broken" on the first checked event.
+      let previousHash = '0'.repeat(64);
+      let events;
 
       if (fromEventId) {
-        query =
-          'SELECT * FROM audit_events WHERE rowid >= (SELECT rowid FROM audit_events WHERE id = ?) ORDER BY rowid ASC';
-        params.push(fromEventId);
+        const anchor = db.prepare('SELECT rowid FROM audit_events WHERE id = ?').get(fromEventId);
+        if (!anchor) {
+          throw new Error(`Cannot verify chain: unknown audit event id ${fromEventId}`);
+        }
+        events = db
+          .prepare('SELECT * FROM audit_events WHERE rowid >= ? ORDER BY rowid ASC')
+          .all(anchor.rowid);
+        const predecessor = db
+          .prepare(
+            'SELECT event_hash FROM audit_events WHERE rowid < ? ORDER BY rowid DESC LIMIT 1',
+          )
+          .get(anchor.rowid);
+        if (predecessor) {
+          previousHash = predecessor.event_hash;
+        }
+      } else {
+        events = db.prepare('SELECT * FROM audit_events ORDER BY rowid ASC').all();
       }
 
-      const events = db.prepare(query).all(...params);
-
-      let previousHash = '0'.repeat(64);
       let valid = true;
       const errors = [];
 
@@ -193,7 +207,7 @@ export function createAuditLogger() {
           `
         SELECT * FROM audit_events
         WHERE ${where}
-        ORDER BY created_at DESC
+        ORDER BY rowid DESC
         LIMIT ? OFFSET ?
       `,
         )
