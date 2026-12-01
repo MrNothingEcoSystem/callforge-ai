@@ -32,3 +32,16 @@ Next, in priority order:
 1. Independent review of #217, then the owner merge decision alongside #214/#215.
 2. Owner: TECH-004 direction (C recommended vs A/B-only); step 1 stays migration 0004 `sequence_number` + seam.
 3. Owner: M02 IdP pick for SEC-001 step 2 — still the hard gate on M02 acceptance and any exposure.
+
+## Cycle 243 — independent review of #217 recorded (ACCEPT, no blocking finding)
+
+`management/M01_TECH002_INDEPENDENT_REVIEW.md` — read-only pass at `082ac20`, CI PASS, 113/113 x4,
+merge simulation against #215 docs-only. N2 (zeros-`previous_hash` anchor skipped on partial verify)
+and N4 (duplicated hashed-field list) are the small follow-ups; neither blocks merge.
+
+Next, in priority order:
+
+1. Owner merge decision on #217, ordered against #215/#214 (no merge taken by the dispatcher).
+2. N2/N4 in a small follow-up branch once #217 lands (before any `from_event_id` surface).
+3. Owner: TECH-004 direction (C recommended vs A/B-only).
+4. Owner: M02 IdP pick for SEC-001 step 2 — still the hard gate on M02 acceptance and exposure.

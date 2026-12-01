@@ -67,3 +67,29 @@
   at `94fe9de`; later commits are docs/format only.
 - Telegram: not sent — last digest 2026-12-01T08:48Z, window ends 14:48Z; documented fixes, not a
   milestone acceptance. Next digest window opens 14:48Z.
+
+## Cycle 243 (2026-12-01 12:30Z) — independent review of PR #217 (ACCEPT, no blocking finding)
+
+- Sync: `git fetch`; `origin/main` = `28c9040`; working branch `fix/tech-002-audit-followups` at
+  `082ac20`, remote-equal, clean. No writes to legacy Davidcarmelalex/CALLFORGE.
+- Toolchain: Node v24.11.1 (/root/.hermes/cache/scratch/node24/bin), pnpm 12.18.0.
+- Task: the owed independent review of #217 (highest-priority unblocked item; no owner gate touched).
+  `delegate_task` still unavailable in this cron environment, so the pass was executed directly,
+  read-only, in a detached worktree at the PR head, removed afterwards.
+- Re-ran every claim: #2 anchor/predecessor/uncommon-id paths, #4 six-row same-timestamp pagination,
+  #5 no `require(` left, #6 real `PORT=0` bind + `/health` + socket-closed assert, TECH-006 over 4
+  further full runs (113/113 each, 0 aborts). Lint, typecheck, format:check, audit (0 findings) and
+  `pnpm install --frozen-lockfile` all clean; CI `verify` PASS run 46640497584 at `082ac20`.
+- Behaviour probes beyond the suite: (a) content tamper _before_ the anchor is invisible to a partial
+  verify (confirms F1); (b) a mid-chain row forged with a zeros `previous_hash` is skipped when it is
+  the first checked event — partial verify passes, full verify catches it (confirms F2/N2); (c) delete
+  the anchor → the successor is flagged, correct. Also found the hashed field list duplicated between
+  `log()` and `verifyChain()` (N4).
+- Merge simulation against #215 `02e0fdf`: conflicts only in the 3 `management/*.md` files;
+  `pnpm-workspace.yaml` and the lockfile auto-merge; post-merge frozen install clean and 116/116 green.
+- Verdict recorded: **ACCEPT for merge consideration**, no blocking finding, N1-N7 non-blocking
+  (`management/M01_TECH002_INDEPENDENT_REVIEW.md`, PR comment). Ledger updated for M03 tech002/tech006.
+- Resource usage: ~22 min wall, 2 throwaway worktrees, no background jobs. Remaining: owner merge
+  decision on #217 (with #215/#214), N2/N4 follow-up, TECH-004 direction, M02 IdP pick. No merge,
+  deploy, live call, spend or publication this cycle. Next digest window opens 14:48Z; a milestone
+  acceptance and an owner approval request are both in play this cycle.
