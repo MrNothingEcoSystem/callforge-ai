@@ -259,3 +259,24 @@ Next, in priority order:
 3. RFC 7592 management + CIMD + registry durability — all three need the durability decision.
 4. Owner: M02 IdP pick for SEC-001 step 2 (settles whether this AS survives at all in prod).
 5. Owner: archival policy (#222 F1); TECH-004 direction; restore a working Codex login.
+
+## Cycle 255 — N2 guard-before-read pin (`4cfe74f`, N1-tune `4d3f09b`)
+
+`fix/m09-dcr-hardening` `4d3f09b` (PR #225, draft, still stacked on #224) closes N2 from
+`management/M09_SIMULATE_BODY_N1_REVIEW.md` with a test-only file, `tests/n2-guard-before-read.test.mjs`:
+an unauthenticated request whose body never completes must answer 401 without waiting for the bytes, an
+unauthenticated body over the 64 KB cap must answer 401 rather than 413, and an under-scoped caller must
+answer 403 pre-read. A control test proves the harness sees the opposite: an authorized caller receives
+nothing until its declared body lands. Hoisting `readJsonBody` above `guard()` in either handler fails
+three of the four. Suite 191/191, lint/tsc/prettier/audit clean. Independent read-only review ACCEPT at
+`4cfe74f` with five non-blocking findings; N1 (300 ms settle bound) tuned at `4d3f09b`
+(`management/M09_SIMULATE_GUARD_ORDER_N2_REVIEW.md`). No production code changed.
+
+Next, in priority order:
+
+1. Owner merge decision unchanged: #217, #219, #220, #221, #222, #223, #224, then #225.
+2. F8/F10/F11 (private-use scheme, URI normalisation, registered-scope default) are the next three
+   code findings; F13/F14/F15/F18 after them.
+3. RFC 7592 management + CIMD + registry durability — all three need the durability decision.
+4. Owner: M02 IdP pick for SEC-001 step 2 (settles whether this AS survives at all in prod).
+5. Owner: archival policy (#222 F1); TECH-004 direction; restore a working Codex login.

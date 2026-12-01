@@ -413,3 +413,27 @@
 - Remaining work estimate: N2 + F8/F10/F11/F13/F14/F15/F18 ≈ 1 cycle; RFC 7592/CIMD/durability ≈ 1 cycle
   each, gated on the owner durability decision. Merge order and the IdP pick stay owner-gated.
 - Telegram: not sent — last digest 19:06Z; next window 01:06Z. This is review-finding remediation.
+
+## Cycle 255 — 2026-12-01T20:39Z–21:05Z — N2 guard-before-read ordering pin
+
+- Sync check: `origin/main` `28c9040` is an ancestor of HEAD; `fix/m09-dcr-hardening` opened level with
+  its remote at `76c485a`. One write lease, no legacy-repo writes.
+- Task (cycle 254 item 2 lead, N2 from the `fd7f185` review): nothing pinned that `guard()` runs before
+  `readJsonBody()` on the simulate routes, so a regression hoisting the read would still pass.
+- Change `4cfe74f` (test-only): `tests/n2-guard-before-read.test.mjs` opens a POST that declares a body
+  and never sends it, then asserts 401 arrives inside a settle bound; an unauthenticated 70 000-byte claim
+  must answer 401, not 413; a read-only token against `/simulate/call` must answer 403. A control test
+  asserts an authorized caller gets nothing at the mark and only then completes the body.
+- Discrimination verified: patching both handlers to read before `guard()` fails 3 of 4; control passes
+  both ways. Suite 191/191 (x3 before the tune), eslint 0, tsc, prettier, `pnpm audit --prod` clean.
+- Independent review (separate read-only session, detached worktree, exact SHA): ACCEPT, no blocking
+  finding, five non-blocking; its N1 (300 ms settle bound) tuned at `4d3f09b` → 1500 ms.
+  Record `management/M09_SIMULATE_GUARD_ORDER_N2_REVIEW.md`.
+- Heads: `4cfe74f` (test), `4d3f09b` (tune), `6ec89f4` (review record). PR #225 remains draft on #224.
+- Nothing merged, deployed, activated, spent or published.
+- Resource use: ~26 min wall, ~80k tokens, one worktree plus one reviewer worktree, one write branch,
+  one reviewer session, no paid calls.
+- Remaining work estimate: F8/F10/F11 then F13/F14/F15/F18 ≈ 1–2 cycles; RFC 7592/CIMD/durability ≈ 1
+  cycle each, gated on the owner durability decision. Merge order and the IdP pick stay owner-gated.
+- Telegram: not sent — last digest 19:06Z, next window opens 01:06Z; review-finding remediation, not a
+  milestone acceptance or gate failure.

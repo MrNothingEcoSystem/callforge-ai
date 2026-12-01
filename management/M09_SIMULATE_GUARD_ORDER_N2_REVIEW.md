@@ -11,7 +11,7 @@
 `management/M09_SIMULATE_BODY_N1_REVIEW.md`: an unauthenticated request carrying a body that
 never completes must answer 401 without waiting for the bytes; an unauthenticated oversize
 body must answer 401 rather than 413; an under-scoped caller must answer 403 pre-read; and a
-control must show an authorized caller *does* wait for its declared body.
+control must show an authorized caller _does_ wait for its declared body.
 
 ## Empirical checks
 
