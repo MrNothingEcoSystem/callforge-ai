@@ -391,6 +391,60 @@ describe('MCP Tools Integration', () => {
       expect(response.verification).toBeDefined();
       expect(response.verification.valid).toBe(true);
     });
+
+    it('scopes verify_chain to the requested tenant (M09 §5)', async () => {
+      const mine = JSON.parse(
+        (
+          await server.callTool('onboard_tenant', {
+            name: 'Scoped Verify Tenant',
+            admin_email: 'scoped@test.com',
+          })
+        ).content[0].text,
+      ).tenant_id;
+      const otherTenant = JSON.parse(
+        (
+          await server.callTool('onboard_tenant', {
+            name: 'Other Tenant',
+            admin_email: 'other@test.com',
+          })
+        ).content[0].text,
+      ).tenant_id;
+
+      const response = JSON.parse(
+        (
+          await server.callTool('access_audit_log', {
+            tenant_id: mine,
+            limit: 50,
+            verify_chain: true,
+          })
+        ).content[0].text,
+      );
+
+      expect(response.verification.scope).toBe('tenant');
+      expect(response.verification.tenant_id).toBe(mine);
+      // Only the requested tenant's rows are verified, never the foreign one.
+      expect(response.verification.events_checked).toBe(1);
+      expect(response.verification.valid).toBe(true);
+      const db = getDatabase();
+      const foreign = db
+        .prepare('SELECT COUNT(*) AS n FROM audit_events WHERE tenant_id = ?')
+        .get(otherTenant);
+      expect(foreign.n).toBeGreaterThan(0);
+      // Foreign tampering must not affect this tenant's verdict.
+      db.prepare("UPDATE audit_events SET action = 'tampered' WHERE tenant_id = ?").run(
+        otherTenant,
+      );
+      const after = JSON.parse(
+        (
+          await server.callTool('access_audit_log', {
+            tenant_id: mine,
+            limit: 50,
+            verify_chain: true,
+          })
+        ).content[0].text,
+      );
+      expect(after.verification.valid).toBe(true);
+    });
   });
 
   describe('create_dev_token', () => {
