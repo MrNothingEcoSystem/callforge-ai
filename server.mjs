@@ -9,9 +9,10 @@
 import { createServer } from 'http';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { parse } from 'url';
-import { initDatabase, getDatabase, closeStore } from './store.mjs';
+import { initDatabase, getDatabase, closeStore, resolveConversationFixture } from './store.mjs';
 import { createAuditLogger } from './audit.mjs';
-import { createOAuthServer, ISSUER, AUDIENCE } from './oauth.mjs';
+import { createOAuthServer, ISSUER, AUDIENCE, ROLES } from './oauth.mjs';
+import { configureOidcFromEnv } from './oidc.mjs';
 import { receiveWebhook } from './workflow/webhookInbox.mjs';
 import { runRecovery } from './workflow/recovery.mjs';
 import { createDispatcher } from './workflow/dispatcher.mjs';
@@ -46,6 +47,10 @@ class CallforgeHttpServer {
   }
 
   async initialize() {
+    // M02 SEC-001: external IdP tokens, when configured. A broken JWKS must
+    // abort startup rather than silently leave the server on self-asserted
+    // identity.
+    this.oidc = await configureOidcFromEnv({ roleScopes: ROLES });
     await initDatabase();
     // M03-2: crash recovery before /ready is reported healthy.
     const recovery = runRecovery(getDatabase());
@@ -260,23 +265,71 @@ class CallforgeHttpServer {
 
   async handleOAuthAuthorize(req, res) {
     const body = await readJsonBody(req);
-    const result = this.oauth.authorize(body);
+    // Authenticate request using bearer token
+    const authResult = this.oauth.authenticate(req);
+    if (!authResult.valid) {
+      res.writeHead(authResult.status || 401, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: authResult.error }));
+      return;
+    }
+    const authContext = authResult.context;
+    // Ensure tenant_id in request matches token tenant (M02 security gate)
+    if (body.tenant_id && body.tenant_id !== authContext.tenantId) {
+      res.writeHead(403, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({ error: 'Tenant mismatch: token tenant does not match request tenant' }),
+      );
+      return;
+    }
+    // Role is pinned to the token context (SEC-001 F-65-3 fix): a client must
+    // never self-assert a role. Any body.role that differs from the token role
+    // (escalation or downgrade) is rejected, not silently honored.
+    if (!authContext.role) {
+      res.writeHead(403, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Token has no role binding' }));
+      return;
+    }
+    if (body.role && body.role !== authContext.role) {
+      res.writeHead(403, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Role mismatch: role is derived from the access token' }));
+      return;
+    }
+    // Scope is intersected with the token scopes: the authorize step can only
+    // ever narrow, never widen, what the presenting token already holds.
+    const tokenScopes = Array.isArray(authContext.scopes) ? authContext.scopes : [];
+    const requestedScopes =
+      Array.isArray(body.scope) && body.scope.length > 0 ? body.scope : tokenScopes;
+    const grantedScopes = requestedScopes.filter(s => tokenScopes.includes(s));
+    if (grantedScopes.length === 0) {
+      res.writeHead(403, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Requested scope exceeds token scopes' }));
+      return;
+    }
+    // Build authorize payload using token's authenticated tenant and role
+    const authorizePayload = {
+      tenant_id: authContext.tenantId,
+      client_id: body.client_id || 'callforge-sim',
+      role: authContext.role,
+      scope: grantedScopes,
+      code_challenge: body.code_challenge,
+      code_challenge_method: body.code_challenge_method || 'S256',
+    };
+    const result = this.oauth.authorize(authorizePayload);
     if (result.error) {
       res.writeHead(400, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: result.error }));
       return;
     }
     await this.auditLogger.log({
-      tenant_id: body.tenant_id,
+      tenant_id: authContext.tenantId,
       event_type: 'oauth_authorize',
       actor_type: 'system',
       action: 'authorize',
-      payload: { client_id: body.client_id || 'callforge-sim', role: body.role || 'operator' },
+      payload: { client_id: authorizePayload.client_id, role: authorizePayload.role },
     });
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify(result));
   }
-
   async handleOAuthToken(req, res) {
     const body = await readJsonBody(req);
     const result = this.oauth.exchange(body);
@@ -399,14 +452,11 @@ class CallforgeHttpServer {
       return;
     }
 
-    // Conversation fixtures are intentionally global seeded data (no tenant
-    // column in conversation_fixtures); the endpoint is still authenticated
-    // + scope-checked above. Tenant-scoped fixtures require a schema change
-    // and must not be added without tenant filtering (M02 audit F4).
+    // D-009 (M02 audit SEC-003 F3): the token tenant's fixture shadows the global
+    // default for the same language/scenario; a tenant without an override falls back
+    // to the global row. The tenant always comes from the token, never from the body.
     const db = getDatabase();
-    const fixture = db
-      .prepare('SELECT * FROM conversation_fixtures WHERE language = ? AND scenario = ?')
-      .get(language, scenario);
+    const fixture = resolveConversationFixture(db, context.tenantId, language, scenario);
 
     if (!fixture) {
       res.writeHead(404, { 'Content-Type': 'application/json' });

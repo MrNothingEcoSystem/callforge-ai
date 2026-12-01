@@ -38,10 +38,10 @@ describe('M03 durable workflow', () => {
   it('records migrations and re-run is a no-op', () => {
     const db = getDatabase();
     const versions = db.prepare('SELECT version FROM schema_migrations ORDER BY version').all();
-    expect(versions.map(v => v.version)).toEqual(['0001', '0002', '0003']);
+    expect(versions.map(v => v.version)).toEqual(['0001', '0002', '0003', '0013']);
     const again = runMigrations(db);
     expect(again.applied).toEqual([]);
-    expect(again.skipped).toEqual(['0001', '0002', '0003']);
+    expect(again.skipped).toEqual(['0001', '0002', '0003', '0013']);
   });
 
   it('enforces the state machine transitions', () => {

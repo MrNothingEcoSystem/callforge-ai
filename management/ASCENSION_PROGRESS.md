@@ -9,3 +9,11 @@ Updated: 2026-11-09T04:30Z (cycles 1; supervisor verified)
 - M04-M16: pending/design, blocked as listed in ASCENSION_MILESTONES.json.
 
 No completion percentages are claimed. Remote main at last sync: 75b191acff9cde5a3e8ee6d62033fcd80380a7c2.
+
+## Cycle 239 (2026-12-01)
+
+- SEC-003 F3 implemented per D-009 on `fix/sec003-f3-fixture-tenant-scoping` (off the M02 identity
+  head `47e0404`): migration 0013 adds nullable `tenant_id` with per-scope unique indexes,
+  `resolveConversationFixture` prefers the token tenant's row and falls back to the global row per
+  pair, both readers (HTTP route, MCP tool) use it. 9 new tests; whole suite 153/153. M02 still
+  `changes_requested` — SEC-001 step 2 (real IdP) is the only production gate left.
