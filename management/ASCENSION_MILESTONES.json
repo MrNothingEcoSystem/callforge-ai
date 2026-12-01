@@ -146,11 +146,13 @@
       "rfc8707": {
         "date": "2026-12-01",
         "branch": "fix/m09-rfc8707-resource",
-        "pr": null,
-        "head": "pending",
+        "pr": 223,
+        "head": "6335b8e",
         "delivers": "RFC 9728 protected-resource metadata (both well-known paths, unauthenticated), RFC 8707 resource indicator on /oauth/authorize with aud binding, accepted-audience validation, WWW-Authenticate challenges (resource_metadata on 401, scope on 403)",
         "constraint": "resource URL only exists when CALLFORGE_PUBLIC_URL is set; otherwise the opaque callforge-api audience and v0.2 behaviour are preserved",
-        "open": "real IdP issuer (SEC-001), DCR/CIMD, aud set on the authorize response body"
+        "open": "real IdP issuer (SEC-001), DCR/CIMD, aud set on the authorize response body",
+        "state": "draft, stacked on #222",
+        "tests": "146/146 x3"
       }
     },
     {

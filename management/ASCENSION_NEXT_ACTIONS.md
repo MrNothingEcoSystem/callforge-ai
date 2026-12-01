@@ -144,7 +144,7 @@ Next, in priority order:
 
 ## Cycle 249 — M09 RFC 9728/8707 resource binding (stacked draft)
 
-`fix/m09-rfc8707-resource` (stacked on #222) adds the protected-resource metadata document, RFC 8707
+`fix/m09-rfc8707-resource` (`6335b8e`, draft PR #223, stacked on #222) adds the protected-resource metadata document, RFC 8707
 `resource` on authorize with token `aud` bound to it, audience-set validation and RFC 6750 challenges;
 suite 146/146 x3, gates clean. Behaviour only changes when `CALLFORGE_PUBLIC_URL` is set.
 
