@@ -158,3 +158,19 @@ Next, in priority order:
    (ACCEPT, F1-F3 non-blocking).
 3. Owner: M02 IdP pick for SEC-001 step 2 (also fixes the `callforge` opaque issuer).
 4. Owner: archival policy (#222 F1); TECH-004 direction.
+
+## Cycle 250 — #223 review F1/F2/F3 remediated
+
+Canonicalization of the asserted `resource` (lowercased origin + path, trailing slash collapsed,
+query/fragment dropped) for both comparison and storage; the bare origin and non-http schemes still 400;
+`resource` is echoed at authorize. Suite 149/149 x3, gates clean, `management/M09_RFC8707_RESOURCE_REVIEW.md`
+carries the remediation record.
+
+Next, in priority order:
+
+1. Owner merge decision unchanged: #217, #219, #220, #221, #222, then #223, retargeting each as its
+   parent lands.
+2. DCR (§7B) — the last unbuilt OAuth conformance item; after it the branch is feature-complete short
+   of the owner IdP pick. Also take the `WWW-Authenticate` origin derivation note only if DCR needs it.
+3. Owner: M02 IdP pick for SEC-001 step 2 (fixes the opaque `callforge` issuer).
+4. Owner: archival policy (#222 F1); TECH-004 direction.

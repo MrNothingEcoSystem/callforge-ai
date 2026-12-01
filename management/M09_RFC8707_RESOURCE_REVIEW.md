@@ -31,3 +31,18 @@ No blocking finding. Verdict: **ACCEPT** for merge consideration.
 
 `resource_documentation` points at `/docs/mcp`, which does not exist yet; the issuer is still the
 opaque `callforge` until the SEC-001 IdP pick. Both are recorded, not defects of this branch.
+
+## Remediation cycle 250 (2026-12-01)
+
+F1-F3 are remediated on the same branch, before the DCR/CIMD work as recommended:
+
+- **F1/F2** — `canonicalResourceUrl()` parses the asserted resource and reduces it to lowercased
+  origin + path with trailing slashes collapsed and query/fragment dropped; comparison against
+  `acceptedAudiences()` and the stored code record both use the canonical form, so the token `aud` is
+  always canonical. Non-http schemes and malformed strings are rejected (400), and the bare origin
+  stays unsupported because it is not the protected resource path.
+- **F3** — the authorize response body now echoes `resource` (canonical, or `null` when unasserted),
+  so a client can verify the binding before exchange.
+
+Gates after remediation: suite 149/149 x3, lint, typecheck, format, `pnpm audit --audit-level=high`
+clean. P5/P6 in the probe table above now yield 200 with a canonical `aud` instead of 400.

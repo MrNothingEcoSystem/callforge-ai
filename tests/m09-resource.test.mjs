@@ -7,6 +7,7 @@ import http from 'node:http';
 import { CallforgeHttpServer } from '../server.mjs';
 import {
   acceptedAudiences,
+  canonicalResourceUrl,
   generateCodeVerifier,
   pkceS256,
   protectedResourceMetadata,
@@ -150,6 +151,54 @@ describe('M09 RFC 9728/8707 resource indicators', () => {
     });
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/Unsupported resource/);
+  });
+
+  it('normalizes a trailing slash and host case to the canonical resource', async () => {
+    process.env.CALLFORGE_PUBLIC_URL = PUBLIC;
+    for (const asserted of [`${PUBLIC}/mcp/`, 'https://CallForge.Example.COM/mcp']) {
+      const verifier = generateCodeVerifier();
+      const res = await request(port, 'POST', '/oauth/authorize', {
+        body: {
+          tenant_id: tenantA,
+          code_challenge: pkceS256(verifier),
+          resource: asserted,
+        },
+      });
+      expect(res.status).toBe(200);
+      expect(res.body.resource).toBe(RESOURCE);
+      const exchanged = await request(port, 'POST', '/oauth/token', {
+        body: { code: res.body.code, code_verifier: verifier, client_id: 'callforge-sim' },
+      });
+      expect(exchanged.status).toBe(200);
+      const claims = JSON.parse(
+        Buffer.from(exchanged.body.access_token.split('.')[1], 'base64url').toString('utf8'),
+      );
+      expect(claims.aud).toBe(RESOURCE);
+      expect(validateAccessToken(exchanged.body.access_token).valid).toBe(true);
+    }
+  });
+
+  it('rejects a non-http resource and the bare origin', async () => {
+    process.env.CALLFORGE_PUBLIC_URL = PUBLIC;
+    for (const asserted of ['urn:callforge:api', `${PUBLIC}`]) {
+      const res = await request(port, 'POST', '/oauth/authorize', {
+        body: {
+          tenant_id: tenantA,
+          code_challenge: pkceS256(generateCodeVerifier()),
+          resource: asserted,
+        },
+      });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/Unsupported resource/);
+    }
+  });
+
+  it('canonicalizes the resource without a live request', () => {
+    expect(canonicalResourceUrl(`${PUBLIC}/mcp/`)).toBe(RESOURCE);
+    expect(canonicalResourceUrl('https://CallForge.Example.COM:443/mcp')).toBe(RESOURCE);
+    expect(canonicalResourceUrl(`${PUBLIC}/mcp?x=1#frag`)).toBe(RESOURCE);
+    expect(canonicalResourceUrl('not a url')).toBeNull();
+    expect(canonicalResourceUrl('')).toBeNull();
   });
 
   it('binds the token audience to the requested resource and validates it', () => {

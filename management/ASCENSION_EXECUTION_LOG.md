@@ -263,3 +263,23 @@
   secret-free) — **ACCEPT**, no blocking finding; F1 trailing-slash rejection, F2 host-case rejection,
   F3 no `aud` echo at authorize are non-blocking (`management/M09_RFC8707_RESOURCE_REVIEW.md`).
 - Heads: `6335b8e` (code + ledger), `e139bef` (cycle docs); PR #223 (draft, stacked on #222).
+
+## Cycle 250 — M09 F1/F2/F3 remediation (PR #223, same branch)
+
+- Scope: the three non-blocking findings from the #223 review, taken before DCR/CIMD as recorded.
+- `canonicalResourceUrl()` (exported, `oauth.mjs`) reduces an asserted `resource` to lowercased origin +
+  path with trailing slashes collapsed and query/fragment dropped; authorize compares the canonical form
+  against `acceptedAudiences()`, stores it on the code record, and the token `aud` therefore always
+  matches the canonical resource. Non-http/malformed assertions still 400; the bare origin stays 400
+  because it is not the protected resource path.
+- The authorize response now echoes `resource` (canonical, `null` when unasserted) so a client can see
+  the binding before exchange (F3).
+- Tests: 3 new in `tests/m09-resource.test.mjs` (trailing slash + uppercase host accepted end-to-end with
+  canonical `aud`; non-http and bare origin rejected; unit coverage incl. default-port and query/fragment
+  stripping). Suite 149/149 x3, lint, typecheck, format, `pnpm audit --audit-level=high` clean.
+- Not done: DCR/CIMD (§7B) — next; real IdP issuer (SEC-001); `/docs/mcp` still a placeholder.
+- Nothing merged, deployed, activated, spent or published.
+- Resource use: ~14 min wall, ~45k tokens, one branch, no worktrees, no background jobs, no paid calls.
+- Remaining work estimate unchanged for the branch: DCR/CIMD plus the aud-set on authorize-response
+  documentation is ~1 cycle; the branch is then feature-complete for M09 OAuth conformance short of the
+  owner IdP decision.

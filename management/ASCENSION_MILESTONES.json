@@ -2,7 +2,7 @@
   "program": "CALLFORGE OMEGA \u2014 Project Ascension",
   "directive_version": "1.0",
   "canonical_repository": "MrNothingEcoSystem/callforge-ai",
-  "updated_at": "2026-12-01T15:45:00Z",
+  "updated_at": "2026-12-01T17:20:00Z",
   "milestones": [
     {
       "id": "M00",
@@ -150,7 +150,7 @@
         "head": "6335b8e",
         "delivers": "RFC 9728 protected-resource metadata (both well-known paths, unauthenticated), RFC 8707 resource indicator on /oauth/authorize with aud binding, accepted-audience validation, WWW-Authenticate challenges (resource_metadata on 401, scope on 403)",
         "constraint": "resource URL only exists when CALLFORGE_PUBLIC_URL is set; otherwise the opaque callforge-api audience and v0.2 behaviour are preserved",
-        "open": "real IdP issuer (SEC-001), DCR/CIMD, aud set on the authorize response body",
+        "open": "real IdP issuer (SEC-001), DCR/CIMD",
         "state": "draft, stacked on #222",
         "tests": "146/146 x3",
         "review": {
@@ -164,6 +164,13 @@
             "F2 uppercase host rejected",
             "F3 aud not echoed at authorize"
           ]
+        },
+        "remediation": {
+          "date": "2026-12-01",
+          "state": "F1 F2 F3 fixed on branch",
+          "tests": "149/149 x3",
+          "gates": "lint/typecheck/format/audit clean",
+          "note": "canonical origin+path comparison and storage; resource echoed at authorize with aud"
         }
       }
     },

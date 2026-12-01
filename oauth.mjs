@@ -50,6 +50,29 @@ export function resourceUrl() {
   return origin ? `${origin}/mcp` : null;
 }
 
+/**
+ * M09 review F1/F2: canonicalize an asserted resource to its origin+path so a
+ * trailing slash or a differently-cased host compares and stores equal to the
+ * canonical resource. The URL parser lowercases the host and drops default
+ * ports; query and fragment are not part of a resource indicator.
+ */
+export function canonicalResourceUrl(raw) {
+  if (typeof raw !== 'string' || raw.trim() === '') {
+    return null;
+  }
+  let url;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+    return null;
+  }
+  const path = url.pathname.replace(/\/+$/, '');
+  return `${url.origin}${path}`;
+}
+
 /** Audiences a token may legitimately carry (RFC 8707: the resource replaces aud). */
 export function acceptedAudiences() {
   const audiences = new Set([AUDIENCE]);
@@ -192,8 +215,13 @@ export function createOAuthServer() {
       if (code_challenge_method !== 'S256') {
         return { error: 'Only S256 code_challenge_method supported' };
       }
-      // RFC 8707: an asserted resource must be one this server actually protects.
-      if (resource !== undefined && !acceptedAudiences().has(resource)) {
+      // RFC 8707: an asserted resource must be one this server actually protects,
+      // compared in canonical form so trailing slashes and host case do not 400.
+      const canonicalResource = resource === undefined ? null : canonicalResourceUrl(resource);
+      if (resource !== undefined && canonicalResource === null) {
+        return { error: `Unsupported resource: ${resource}` };
+      }
+      if (canonicalResource !== null && !acceptedAudiences().has(canonicalResource)) {
         return { error: `Unsupported resource: ${resource}` };
       }
       const requested = Array.isArray(scope) ? scope : ['read'];
@@ -212,12 +240,12 @@ export function createOAuthServer() {
         client_id,
         role,
         scope: granted,
-        resource: resource ?? null,
+        resource: canonicalResource,
         code_challenge,
         expires_at: Date.now() + CODE_TTL_MS,
         used: false,
       });
-      return { code, expires_in: CODE_TTL_MS / 1000 };
+      return { code, expires_in: CODE_TTL_MS / 1000, resource: canonicalResource };
     },
 
     /** Token endpoint: exchange code + verifier for a signed access token. */
