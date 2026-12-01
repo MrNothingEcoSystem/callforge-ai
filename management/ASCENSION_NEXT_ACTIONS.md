@@ -26,3 +26,18 @@ EXT-001..EXT-009 unchanged (see ASCENSION_BLOCKERS.md). No merge/deploy/live-cal
 exactly-once effects, quota never over-consumed, backoff honored. Next: independent review of
 #215, then the TECH-004 Postgres evaluation as the remaining unblocked M03 item. M02 still waits
 on the owner IdP pick (SEC-001 step 2) and the #214 merge.
+
+## Cycle 241 — TECH-004 evaluation delivered, owner decision requested
+
+`management/M03_TECH004_POSTGRES_EVALUATION.md` (branch `design/tech-004-postgres-evaluation`):
+10 concrete SQLite dialect hotspots itemised (`rowid` audit ordering, `datetime('now')`, `VACUUM
+INTO`, `IS ?`, scalar `MAX`, sync transactions, migration locking), 3-5 session estimate for an
+async adapter. Recommendation: option C staged — behaviour-preserving `Persistence` seam +
+explicit `seq` columns now, single dedicated dispatcher process (option B) before M05, engine
+switch gated on M12 triggers; no engine change this cycle.
+
+Next, in priority order:
+1. Owner: TECH-004 direction (C, or A/B-only) — then step 1 (migration 0004 `sequence_number`
+   + seam refactor, SQLite behaviour unchanged, 111/111).
+2. Owner: M02 IdP pick (SEC-001 step 2) and the #214/#215 merge decisions stay open.
+3. TECH-002 issue bundle still unscheduled to a branch.

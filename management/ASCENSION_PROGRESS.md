@@ -16,3 +16,11 @@ No completion percentages are claimed. Remote main at last sync: 75b191acff9cde5
   exactly-once, quota and backoff all asserted; 111/111 with the audit override cherry-picked.
 - Ledger correction: main already merges M03-1 (#9) and M03-2 (#20), so M03 moved from `design`
   to `in_progress`.
+
+## Cycle 241 (2026-12-01)
+
+- TECH-004 evaluation complete (`management/M03_TECH004_POSTGRES_EVALUATION.md`): stays on SQLite
+  for development, adds a `Persistence` seam and explicit sequence columns next, Postgres build
+  gated on M12 triggers (multi-instance, retention load, RLS, HA). Owner decision requested.
+- No engine code change; suite green at 111/111 on clean runs (known SIGABRT worker flake seen
+  twice on cold start, not reproduced on 3 immediate reruns).
