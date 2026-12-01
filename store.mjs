@@ -106,6 +106,31 @@ function seedConversationFixtures(db) {
   }
 }
 
+/**
+ * Resolve a conversation fixture per D-009 (SEC-003 F3).
+ *
+ * The caller's tenant row wins; a tenant without its own row falls back to the global
+ * (tenant_id IS NULL) fixture for the same language/scenario. Resolution is per pair, so
+ * a tenant row for a different scenario never shadows the global one.
+ */
+export function resolveConversationFixture(db, tenantId, language, scenario) {
+  if (tenantId) {
+    const scoped = db
+      .prepare(
+        'SELECT * FROM conversation_fixtures WHERE tenant_id = ? AND language = ? AND scenario = ?',
+      )
+      .get(tenantId, language, scenario);
+    if (scoped) {
+      return scoped;
+    }
+  }
+  return db
+    .prepare(
+      'SELECT * FROM conversation_fixtures WHERE tenant_id IS NULL AND language = ? AND scenario = ?',
+    )
+    .get(language, scenario);
+}
+
 export function withTransaction(fn) {
   const database = getDatabase();
   return database.transaction(fn)();

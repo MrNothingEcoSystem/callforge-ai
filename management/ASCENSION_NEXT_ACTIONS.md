@@ -35,3 +35,10 @@ WorkOS AuthKit, five sign-offs in `SEC001_IDP_DOSSIER.md`), and SEC-003 F3 fixtu
 Next engineering: with #212 consolidated and every M04/M05 item EXT-gated, the next unblocked code
 is an M03 durability increment; otherwise stop and queue for the owner merge + IdP decision.
 Owner merge note: #212 is now independent of the #193→#210 stack and can merge on its own.
+
+## Cycle 239 — D-009 implemented (code)
+
+`fix/sec003-f3-fixture-tenant-scoping` (base `47e0404`) adds migration 0013 (`tenant_id` nullable,
+both partial unique indexes in the same migration per F1), `resolveConversationFixture` used by
+both readers, and 9 scoping tests; suite 153/153, typecheck/lint/format clean. Next: independent
+review of that branch. After it, M02 has only SEC-001 step 2 (owner IdP pick, 5 sign-offs) left.

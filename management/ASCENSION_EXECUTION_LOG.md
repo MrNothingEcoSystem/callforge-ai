@@ -59,3 +59,37 @@ Cycle 238 gates on the remote: CI `verify` PASS on de42fc4 (run 46174158021) and
 13a56fe (run 46174290442); remote head matches. Telegram: one digest at 18:10Z (`hermes send`
 returned `sent`) — last digest was cycle 237's 13:07Z, well past the six-hour window, and the
 message carries the two owner decisions.
+
+## Cycle 239 — SEC-003 F3 implementation (D-009, code)
+
+Queue on entry: SEC-003 F3 was the only unblocked engineering item (M04/M05 EXT-gated, SEC-001
+step 2 owner-gated). Base `47e0404` (M02 identity head, PR #212), branch
+`fix/sec003-f3-fixture-tenant-scoping`.
+
+- Toolchain: the documented Node 24 path `/root/.hermes/cache/scratch/node24/bin` is gone; Node
+  v24.22.1 was taken from `/srv/likemeu/runtime/node` and pnpm 12.18.0 run as
+  `corepack/v1/pnpm/12.18.0/bin/pnpm.mjs` under it. `corepack pnpm` (bin dir) is broken on this
+  box — it resolves `/root/.cache/node/corepack/pnpm/12.18.0/bin/pnpm.cjs`, which does not exist
+  (the store keeps `v1/pnpm/…`); worth a host fix, not a repo change.
+- Migration 0013: `tenant_id TEXT NULL REFERENCES tenants(id) ON DELETE CASCADE`, partial unique
+  index on `(tenant_id, language, scenario) WHERE tenant_id IS NOT NULL`, partial unique index on
+  `(language, scenario) WHERE tenant_id IS NULL` (F1 satisfied — same migration as the column),
+  plus a lookup index. SQLite treats NULLs as distinct, so the global arm needs its own index.
+- `resolveConversationFixture(db, tenantId, language, scenario)` in `store.mjs`: token tenant row
+  first, global `NULL` row second, per pair. `POST /simulate/conversation` passes
+  `context.tenantId` and the stale "intentionally global" comment is replaced; the MCP
+  `simulate_conversation` takes an optional `tenant_id` because the stdio transport carries no
+  request context (deviation from D-009 rule 3 worth noting in review — the argument is a
+  caller assertion, not an authenticated claim, exactly like every other MCP tool today).
+- Tests: `tests/m02-fixture-scoping.test.mjs` — global-only serve, tenant shadow, cross-tenant
+  non-leak, per-pair (not per-tenant) fallback, body `tenant_id` ignored in favour of the token,
+  404 with no row anywhere, 401 unauthenticated, global and per-tenant duplicate rejection, same
+  pair allowed for two tenants, MCP tool scoped + unscoped. `tests/m03-workflow.test.mjs`'s exact
+  migration-version list updated to include `0013`.
+- Gates on the branch: `pnpm test` 15 files **153/153 pass**, `pnpm typecheck`, `pnpm lint`,
+  `pnpm format:check` all clean.
+- No merge, no deploy, no live call, no spend. M02 stays `changes_requested`.
+- Resource usage: ~19 min wall, one branch, no background processes.
+- Remaining work: independent review of this branch, then M02 has only SEC-001 step 2 (owner IdP
+  pick, 5 sign-offs in `SEC001_IDP_DOSSIER.md`; unestimable until chosen). Assumption: D-009 and
+  D-008 hold; PR #213 (decision record) should land before or with this branch.

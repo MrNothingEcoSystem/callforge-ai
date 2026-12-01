@@ -2,7 +2,7 @@
   "program": "CALLFORGE OMEGA \u2014 Project Ascension",
   "directive_version": "1.0",
   "canonical_repository": "MrNothingEcoSystem/callforge-ai",
-  "updated_at": "2026-11-28T18:09:00Z",
+  "updated_at": "2026-12-01T08:45:00Z",
   "milestones": [
     {
       "id": "M00",
@@ -28,7 +28,7 @@
       "tests": "143/143 (whole suite on the consolidated head)",
       "blockers": [
         "SEC-001 step 2 \u2014 real IdP issuance (owner pick from SEC001_IDP_DOSSIER.md)",
-        "SEC-003 F3 \u2014 conversation fixtures tenant scoping (decision pending)"
+        "SEC-003 F3 \u2014 conversation fixtures tenant scoping (D-009 implemented on fix/sec003-f3-fixture-tenant-scoping, review pending)"
       ],
       "verdict": "SEC-001 authorize authentication, role pinning, SEC-003 F2 scope re-derivation and external OIDC RS* token verification (step 1) all land on #212, consolidated onto main; NOT production identity until real IdP issuance",
       "audit": {
@@ -38,7 +38,14 @@
         "head": "de42fc420ff5c70b36051fe6862111e1fb7a1a1a"
       },
       "superseded_pr": 211,
-      "followups": "#212 carries c2a155f/7d8671f (authorize auth, role pinned to token), 2955224 (scope re-derived from role) and d1d2f37/29b51ca/f70d839/427492b (external OIDC RS* verification, JWKS refresh). Cycle 238 re-based the OIDC commits off the 15-deep policy stack onto #212 and closed #211 as superseded; the duplicated cycle-236 ledger stream was dropped. PR #7 merged 2026-11-09 before the branch kept receiving commits, so they were orphaned and had to be cherry-picked."
+      "followups": "#212 carries c2a155f/7d8671f (authorize auth, role pinned to token), 2955224 (scope re-derived from role) and d1d2f37/29b51ca/f70d839/427492b (external OIDC RS* verification, JWKS refresh). Cycle 238 re-based the OIDC commits off the 15-deep policy stack onto #212 and closed #211 as superseded; the duplicated cycle-236 ledger stream was dropped. PR #7 merged 2026-11-09 before the branch kept receiving commits, so they were orphaned and had to be cherry-picked.",
+      "f3_decision": {
+        "date": "2026-11-28",
+        "decision": "D-009 nullable tenant_id with global NULL fallback",
+        "record": "management/SEC003_F3_FIXTURE_SCOPING_DECISION.md (PR #213)",
+        "status": "implemented 2026-12-01 \u2014 migration 0013, both read paths, 9 tests",
+        "branch": "fix/sec003-f3-fixture-tenant-scoping"
+      }
     },
     {
       "id": "M03",

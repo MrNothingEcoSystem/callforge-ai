@@ -9,7 +9,7 @@
 import { createServer } from 'http';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { parse } from 'url';
-import { initDatabase, getDatabase, closeStore } from './store.mjs';
+import { initDatabase, getDatabase, closeStore, resolveConversationFixture } from './store.mjs';
 import { createAuditLogger } from './audit.mjs';
 import { createOAuthServer, ISSUER, AUDIENCE, ROLES } from './oauth.mjs';
 import { configureOidcFromEnv } from './oidc.mjs';
@@ -452,14 +452,11 @@ class CallforgeHttpServer {
       return;
     }
 
-    // Conversation fixtures are intentionally global seeded data (no tenant
-    // column in conversation_fixtures); the endpoint is still authenticated
-    // + scope-checked above. Tenant-scoped fixtures require a schema change
-    // and must not be added without tenant filtering (M02 audit F4).
+    // D-009 (M02 audit SEC-003 F3): the token tenant's fixture shadows the global
+    // default for the same language/scenario; a tenant without an override falls back
+    // to the global row. The tenant always comes from the token, never from the body.
     const db = getDatabase();
-    const fixture = db
-      .prepare('SELECT * FROM conversation_fixtures WHERE language = ? AND scenario = ?')
-      .get(language, scenario);
+    const fixture = resolveConversationFixture(db, context.tenantId, language, scenario);
 
     if (!fixture) {
       res.writeHead(404, { 'Content-Type': 'application/json' });

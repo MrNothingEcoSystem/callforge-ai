@@ -7,7 +7,7 @@
  */
 
 import { z } from 'zod';
-import { hashEventAsync } from '../store.mjs';
+import { hashEventAsync, resolveConversationFixture } from '../store.mjs';
 
 /**
  * Tool 1: Onboard Tenant
@@ -116,6 +116,9 @@ export const simulateConversationSchema = z.object({
     'lead_qualification',
     'customer_support',
   ]),
+  // Optional: the stdio transport carries no request context, so the caller passes the
+  // tenant it acts for. Omitted means the global fixture only, exactly as before D-009.
+  tenant_id: z.string().uuid().optional(),
 });
 
 /**
@@ -502,10 +505,9 @@ export async function registerTools(server, deps) {
     'Get deterministic conversation fixture for testing',
     simulateConversationSchema.shape,
     async args => {
-      const { language, scenario } = args;
-      const fixture = db
-        .prepare('SELECT * FROM conversation_fixtures WHERE language = ? AND scenario = ?')
-        .get(language, scenario);
+      const { language, scenario, tenant_id } = args;
+      // D-009 (SEC-003 F3): tenant row shadows the global default, per language/scenario.
+      const fixture = resolveConversationFixture(db, tenant_id, language, scenario);
 
       if (!fixture) {
         return {
