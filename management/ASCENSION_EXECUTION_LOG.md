@@ -49,3 +49,10 @@
 - Resource usage: ~22 min wall incl. toolchain reinstall, one branch, no background jobs.
 - Remaining: independent review of #215; M03 still needs M02 acceptance and the Postgres
   evaluation (TECH-004) before any closure claim.
+- Review: cycle-run read-only **ACCEPT** at `7eb3a6c`, record `management/M03_2_SOAK_REVIEW_RECORD.md`
+  (F1 quota/webhook fixture atomicity, F2 forced lease expiry, F3 drain cap, F4 pre-existing
+  SIGABRT flake — all non-blocking).
+- CI `verify` PASS for `7eb3a6c` (run 46616282581), `792a4bd` (46616337812) and final head
+  `c27d3e9` (46616443173). Remote SHA verified equal to local. PR #215 draft, MERGEABLE.
+- Telegram: not sent — last digest 2026-12-01T08:48Z (6 h window ends 14:48Z) and this is not a
+  milestone acceptance; M03 stays open.
