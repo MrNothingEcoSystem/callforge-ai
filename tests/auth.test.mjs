@@ -169,18 +169,22 @@ describe('Auth Middleware', () => {
     expect(tenantContext).toBeNull();
   });
 
-  it('should require scopes (placeholder for M02)', async () => {
+  it('should enforce scopes from the validated key', async () => {
     const tokenResult = await authMiddleware.createDevToken(
       tenantId,
       'Test Token',
-      ['simulate'],
+      ['simulate', 'read'],
       30,
     );
     const validation = await authMiddleware.validateToken(`Bearer ${tokenResult.token}`);
 
     const requireScopes = authMiddleware.requireScopes('simulate', 'read');
-    const authResult = await requireScopes(validation.tenant);
-
+    const authResult = await requireScopes(validation);
     expect(authResult.authorized).toBe(true);
+
+    const denied = await requireScopes({ tenant: validation.tenant, scopes: ['read'] });
+    expect(denied.authorized).toBe(false);
+    expect(denied.status).toBe(403);
+    expect(denied.missing).toEqual(['simulate']);
   });
 });

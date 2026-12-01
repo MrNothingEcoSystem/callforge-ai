@@ -61,3 +61,22 @@ Next, in priority order:
 3. Then issue #8 (MCP surface) — N2 is now covered, so `from_event_id` can be exposed with a 4xx
    mapping for the unknown-anchor throw (N3).
 4. Issue #190 archival checkpoints remain open (untouched by #219).
+
+## Cycle 245 — issue #8 (MCP tool authorization) on draft PR #220
+
+`fix/issue-8-mcp-tool-authz` (`1f47e38`, draft PR #220, stacked on #219) closes issue #8's tool-layer
+items: tenant context is derived from a verified token, `TOOL_SCOPES` is enforced per tool, cross-tenant
+calls fail 403, missing tokens fail closed 401, and legacy `cf_dev_` tokens need
+`CALLFORGE_MCP_ALLOW_DEV_TOKEN=1`. Review caught one unscoped-audit read (optional `tenant_id` fell through
+to a global query) — fixed in `1f47e38` with a test. Gates 124/124 x3, lint/typecheck/format/audit clean,
+CI `verify` PASS at `ca7a0af`; read-only review ACCEPT (`management/M01_ISSUE8_TOOL_AUTHZ_REVIEW.md`).
+
+Next, in priority order:
+
+1. Owner merge decision, in order: #217, #219, then #220 (retarget #219 to `main` and #220 to `main`
+   once its parent lands).
+2. Audit chain: scope `verifyChain` per tenant (M09 §5 forbids cross-tenant verify) — the remaining
+   audit-layer item from this work.
+3. Then M09 step 1/2 (Streamable HTTP transport, discovery docs) once the token surface is merged.
+4. Owner: TECH-004 direction; Owner: M02 IdP pick for SEC-001 step 2.
+5. Issue #190 archival checkpoints remain open.

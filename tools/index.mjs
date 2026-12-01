@@ -8,6 +8,7 @@
 
 import { z } from 'zod';
 import { hashEventAsync } from '../store.mjs';
+import { createToolAuthorizer } from './authz.mjs';
 
 /**
  * Tool 1: Onboard Tenant
@@ -230,8 +231,20 @@ export async function registerTools(server, deps) {
   const { auditLogger, authMiddleware } = deps;
   const db = (await import('../store.mjs')).getDatabase();
 
+  // Tool-layer authorization (issue #8): tenant + scope derived from the token.
+  const authorize = deps.authorize ?? createToolAuthorizer(deps.authz || {});
+  const register = (name, description, shape, handler) =>
+    server.tool(name, description, shape, async (...handlerArgs) => {
+      const args = handlerArgs[0] ?? {};
+      const verdict = await authorize(name, args);
+      if (!verdict.ok) {
+        return verdict.result;
+      }
+      return handler(...handlerArgs);
+    });
+
   // Tool 1: Onboard Tenant
-  server.tool(
+  register(
     'onboard_tenant',
     'Create a new tenant with business configuration',
     onboardTenantSchema.shape,
@@ -296,7 +309,7 @@ export async function registerTools(server, deps) {
   );
 
   // Tool 2: Configure Business
-  server.tool(
+  register(
     'configure_business',
     'Update business configuration for a tenant',
     configureBusinessSchema.shape,
@@ -370,7 +383,7 @@ export async function registerTools(server, deps) {
   );
 
   // Tool 3: Simulate Call
-  server.tool(
+  register(
     'simulate_call',
     'Create an idempotent simulated call intent (v0.2 simulation mode)',
     simulateCallSchema.shape,
@@ -497,7 +510,7 @@ export async function registerTools(server, deps) {
   );
 
   // Tool 4: Simulate Conversation
-  server.tool(
+  register(
     'simulate_conversation',
     'Get deterministic conversation fixture for testing',
     simulateConversationSchema.shape,
@@ -544,7 +557,7 @@ export async function registerTools(server, deps) {
   );
 
   // Tool 5: Check Readiness
-  server.tool(
+  register(
     'check_readiness',
     'Validate tenant compliance and configuration readiness',
     checkReadinessSchema.shape,
@@ -596,7 +609,7 @@ export async function registerTools(server, deps) {
   );
 
   // Tool 6: Get Call Status
-  server.tool(
+  register(
     'get_call_status',
     'Get call intent status and event history',
     getCallStatusSchema.shape,
@@ -657,7 +670,7 @@ export async function registerTools(server, deps) {
   );
 
   // Tool 7: List Call History
-  server.tool(
+  register(
     'list_call_history',
     'List paginated call history for a tenant',
     listCallHistorySchema.shape,
@@ -743,7 +756,7 @@ export async function registerTools(server, deps) {
   );
 
   // Tool 8: Generate Report
-  server.tool(
+  register(
     'generate_report',
     'Generate analytics report for a tenant',
     generateReportSchema.shape,
@@ -833,7 +846,7 @@ export async function registerTools(server, deps) {
   );
 
   // Tool 9: Access Audit Log
-  server.tool(
+  register(
     'access_audit_log',
     'Retrieve hash-linked audit events',
     accessAuditLogSchema.shape,
@@ -876,7 +889,7 @@ export async function registerTools(server, deps) {
   );
 
   // Tool 10: Create Dev Token
-  server.tool(
+  register(
     'create_dev_token',
     'Create a development bearer token for a tenant (v0.2 only)',
     createDevTokenSchema.shape,
@@ -920,7 +933,7 @@ export async function registerTools(server, deps) {
   );
 
   // Tool 11: Validate Compliance
-  server.tool(
+  register(
     'validate_compliance',
     'Validate compliance evidence for a call intent',
     validateComplianceSchema.shape,
