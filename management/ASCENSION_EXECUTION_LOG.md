@@ -62,5 +62,8 @@
 - Resource usage: ~42 min wall, one branch, no background jobs. Remaining: review + owner merge
   decision on #217 (with #214/#215), TECH-004 direction, M02 IdP pick. No merge, deploy, live call,
   spend or publication this cycle.
+- Ledger/docs follow-up commits: `17cf160` failed CI on `format:check` (two new markdown/JSON
+  records), fixed in `c2368c8`; CI `verify` PASS run 46640243089 at that final head. Code reviewed
+  at `94fe9de`; later commits are docs/format only.
 - Telegram: not sent — last digest 2026-12-01T08:48Z, window ends 14:48Z; documented fixes, not a
   milestone acceptance. Next digest window opens 14:48Z.
