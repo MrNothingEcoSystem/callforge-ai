@@ -182,6 +182,10 @@ export function validateAccessToken(token, nowSeconds = Math.floor(Date.now() / 
 }
 
 const MAX_REGISTERED_CLIENTS = 500;
+const REGISTRATION_TTL_MS = 24 * 60 * 60 * 1000; // F5: stale registrations must not pin capacity
+const MAX_REDIRECT_URI_LENGTH = 2048;
+const REGISTER_RATE_WINDOW_MS = 60 * 1000;
+const REGISTER_RATE_MAX = 100;
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 /**
@@ -258,9 +262,48 @@ export function hasScopes(context, required) {
   return required.every(s => granted.has(s));
 }
 
-export function createOAuthServer() {
+export function createOAuthServer(options = {}) {
   const pendingCodes = new Map();
   const registeredClients = new Map();
+  const registerRateWindowMs = options.registerRateWindowMs ?? REGISTER_RATE_WINDOW_MS;
+  const registerRateMax = options.registerRateMax ?? REGISTER_RATE_MAX;
+  const registrationTtlMs = options.registrationTtlMs ?? REGISTRATION_TTL_MS;
+  // F5: per-source sliding window so an unauthenticated caller cannot churn the registry.
+  const registerWindows = new Map();
+
+  function evictExpiredClients() {
+    const now = Date.now();
+    for (const [id, record] of registeredClients) {
+      if (record.expires_at && record.expires_at <= now) {
+        registeredClients.delete(id);
+      }
+    }
+  }
+
+  /** Expired registrations behave like unknown clients. */
+  function getClient(clientId) {
+    const record = registeredClients.get(clientId);
+    if (record?.expires_at && record.expires_at <= Date.now()) {
+      registeredClients.delete(clientId);
+      return undefined;
+    }
+    return record;
+  }
+
+  function takeRateToken(key) {
+    const now = Date.now();
+    const hits = (registerWindows.get(key) || []).filter(t => now - t < registerRateWindowMs);
+    if (hits.length >= registerRateMax) {
+      registerWindows.set(key, hits);
+      return {
+        allowed: false,
+        retryAfterSeconds: Math.ceil((registerRateWindowMs - (now - hits[0])) / 1000),
+      };
+    }
+    hits.push(now);
+    registerWindows.set(key, hits);
+    return { allowed: true };
+  }
 
   return {
     /**
@@ -268,15 +311,17 @@ export function createOAuthServer() {
      * this is the dev stand-in for the real IdP, so registrations do not
      * survive a restart.
      */
-    registerClient(input) {
+    registerClient(input, { remoteAddress = 'unknown' } = {}) {
       if (!input || typeof input !== 'object') {
         input = {};
       }
-      if (registeredClients.size >= MAX_REGISTERED_CLIENTS) {
+      const rate = takeRateToken(remoteAddress);
+      if (!rate.allowed) {
         return {
-          status: 503,
-          error: 'invalid_client_metadata',
-          error_description: 'Client registration capacity reached',
+          status: 429,
+          retry_after: rate.retryAfterSeconds,
+          error: 'temporarily_unavailable',
+          error_description: 'Too many client registration requests; retry later',
         };
       }
       const redirectUris = input.redirect_uris;
@@ -286,22 +331,37 @@ export function createOAuthServer() {
           error_description: 'redirect_uris must contain 1-5 absolute URIs',
         };
       }
-      if (!redirectUris.every(validRedirectUri)) {
+      if (
+        !redirectUris.every(
+          uri =>
+            typeof uri === 'string' &&
+            uri.length <= MAX_REDIRECT_URI_LENGTH &&
+            validRedirectUri(uri),
+        )
+      ) {
         return {
           error: 'invalid_redirect_uri',
           error_description:
-            'Each redirect_uri must be absolute https (http only on loopback) and carry no fragment',
+            'Each redirect_uri must be absolute https (http only on loopback), carry no fragment, and be at most 2048 characters',
         };
       }
       const grantTypes = input.grant_types ?? ['authorization_code'];
-      if (!Array.isArray(grantTypes) || grantTypes.some(g => g !== 'authorization_code')) {
+      if (
+        !Array.isArray(grantTypes) ||
+        grantTypes.length === 0 ||
+        grantTypes.some(g => g !== 'authorization_code')
+      ) {
         return {
           error: 'invalid_client_metadata',
           error_description: 'Only the authorization_code grant is supported',
         };
       }
       const responseTypes = input.response_types ?? ['code'];
-      if (!Array.isArray(responseTypes) || responseTypes.some(r => r !== 'code')) {
+      if (
+        !Array.isArray(responseTypes) ||
+        responseTypes.length === 0 ||
+        responseTypes.some(r => r !== 'code')
+      ) {
         return {
           error: 'invalid_client_metadata',
           error_description: 'Only the code response type is supported',
@@ -325,11 +385,22 @@ export function createOAuthServer() {
         };
       }
 
+      // Capacity is checked after validation so a bad request gets its 400 even on a full registry.
+      evictExpiredClients();
+      if (registeredClients.size >= MAX_REGISTERED_CLIENTS) {
+        return {
+          status: 503,
+          error: 'temporarily_unavailable',
+          error_description: 'Client registration capacity reached',
+        };
+      }
+
       const record = {
         client_id: `cf_client_${b64url(randomBytes(18))}`,
         client_id_issued_at: Math.floor(Date.now() / 1000),
+        expires_at: Date.now() + registrationTtlMs,
         client_name: input.client_name ? input.client_name.slice(0, 200) : undefined,
-        redirect_uris: [...redirectUris],
+        redirect_uris: [...new Set(redirectUris)],
         grant_types: [...grantTypes],
         response_types: [...responseTypes],
         token_endpoint_auth_method: authMethod,
@@ -386,7 +457,7 @@ export function createOAuthServer() {
       const roleScopes = new Set(ROLES[role]);
       // RFC 7591: a registered client must present one of its registered
       // redirect URIs and may not exceed the scope it registered with.
-      const client = registeredClients.get(client_id);
+      const client = getClient(client_id);
       // The sim client is only implicit: it is not a registered client, so a
       // production-shaped deployment (SIMULATION_MODE=false) must use DCR.
       const simAllowed =
@@ -434,22 +505,22 @@ export function createOAuthServer() {
       client_secret,
     }) {
       if (grant_type !== 'authorization_code') {
-        return { error: 'Unsupported grant_type' };
+        return { error: 'unsupported_grant_type', error_description: 'Unsupported grant_type' };
       }
       const record = pendingCodes.get(code);
       if (!record) {
-        return { error: 'Invalid authorization code' };
+        return { error: 'invalid_grant', error_description: 'Invalid authorization code' };
       }
       if (record.used) {
-        return { error: 'Authorization code already used' };
+        return { error: 'invalid_grant', error_description: 'Authorization code already used' };
       }
       if (record.expires_at < Date.now()) {
-        return { error: 'Authorization code expired' };
+        return { error: 'invalid_grant', error_description: 'Authorization code expired' };
       }
       if (record.client_id !== client_id) {
-        return { error: 'Client mismatch' };
+        return { error: 'invalid_grant', error_description: 'Client mismatch' };
       }
-      const client = registeredClients.get(record.client_id);
+      const client = getClient(record.client_id);
       if (client?.token_endpoint_auth_method === 'client_secret_post') {
         const presentedSecret = Buffer.from(client_secret || '');
         const expectedSecret = Buffer.from(client.client_secret);
@@ -457,8 +528,11 @@ export function createOAuthServer() {
           presentedSecret.length !== expectedSecret.length ||
           !timingSafeEqual(presentedSecret, expectedSecret)
         ) {
-          record.used = true;
-          return { error: 'Client authentication failed' };
+          // F19: the code stays redeemable so a corrected secret retry works.
+          return {
+            error: 'invalid_client',
+            error_description: 'Client authentication failed',
+          };
         }
       }
       const presented = code_verifier ? Buffer.from(pkceS256(code_verifier)) : Buffer.alloc(0);
@@ -468,7 +542,7 @@ export function createOAuthServer() {
       if (!verifierOk) {
         // OAuth 2.1: invalidate the code after a failed PKCE check (F5).
         record.used = true;
-        return { error: 'PKCE verification failed' };
+        return { error: 'invalid_grant', error_description: 'PKCE verification failed' };
       }
       record.used = true;
       const now = Math.floor(Date.now() / 1000);

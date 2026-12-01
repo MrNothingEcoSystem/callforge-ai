@@ -45,6 +45,34 @@ function request(port, method, path, { token, body } = {}) {
   });
 }
 
+function requestRaw(port, method, path, payload) {
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      {
+        host: '127.0.0.1',
+        port,
+        method,
+        path,
+        headers: {
+          'Content-Type': 'application/json',
+          'Content-Length': Buffer.byteLength(payload),
+        },
+      },
+      res => {
+        let data = '';
+        res.on('data', c => {
+          data += c;
+        });
+        res.on('end', () =>
+          resolve({ status: res.statusCode, headers: res.headers, body: JSON.parse(data || '{}') }),
+        );
+      },
+    );
+    req.on('error', reject);
+    req.end(payload);
+  });
+}
+
 describe('M09 §7B RFC 7591 dynamic client registration', () => {
   const tenantA = generateId();
   let server;
@@ -254,7 +282,8 @@ describe('M09 §7B RFC 7591 dynamic client registration', () => {
       body: { code: bad.code, code_verifier: bad.verifier, client_id: clientId },
     });
     expect(missing.status).toBe(400);
-    expect(missing.body.error).toBe('Client authentication failed');
+    expect(missing.body.error).toBe('invalid_client');
+    expect(missing.body.error_description).toBe('Client authentication failed');
 
     const good = await mint();
     const ok = await request(port, 'POST', '/oauth/token', {
@@ -407,5 +436,185 @@ describe('M09 §7B review remediation (F1-F4)', () => {
     const res = await request(port, 'POST', '/oauth/register', { body: null });
     expect(res.status).toBe(400);
     expect(res.body.error).toBe('invalid_redirect_uri');
+  });
+});
+
+describe('M09 §7B platform hardening (F5-F7/F9/F12/F16/F17/F19/F20)', () => {
+  const tenantB = generateId();
+  let server;
+  let limited;
+  let limitedPort;
+  let port;
+
+  async function boot(instance) {
+    await instance.initialize();
+    instance.server = http.createServer((req, res) => {
+      const url = new URL(req.url, 'http://x');
+      instance.routeRequest(
+        req,
+        res,
+        url.pathname,
+        req.method,
+        Object.fromEntries(url.searchParams),
+      );
+    });
+    return new Promise(resolve =>
+      instance.server.listen(0, () => resolve(instance.server.address().port)),
+    );
+  }
+
+  beforeAll(async () => {
+    mkdirSync(TEST_DB_DIR, { recursive: true });
+    setTestDatabasePath(TEST_DB_PATH);
+    server = new CallforgeHttpServer({ oauthOptions: { registrationTtlMs: 100 } });
+    port = await boot(server);
+    getDatabase()
+      .prepare('INSERT INTO tenants (id, name, settings) VALUES (?, ?, ?)')
+      .run(tenantB, 'B', '{}');
+    limited = new CallforgeHttpServer({ oauthOptions: { registerRateMax: 2 } });
+    limitedPort = await boot(limited);
+  });
+
+  afterAll(async () => {
+    await server.shutdown();
+    await limited.shutdown();
+  });
+
+  const mint = async (clientId, verifier = generateCodeVerifier()) => {
+    const auth = await request(port, 'POST', '/oauth/authorize', {
+      body: {
+        tenant_id: tenantB,
+        client_id: clientId,
+        redirect_uri: REDIRECT,
+        code_challenge: pkceS256(verifier),
+      },
+    });
+    return { code: auth.body.code, verifier };
+  };
+
+  it('F7: token endpoint errors carry RFC 6749 §5.2 codes and no-store', async () => {
+    const res = await request(port, 'POST', '/oauth/token', { body: { code: 'nope' } });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('invalid_grant');
+    expect(res.headers['cache-control']).toBe('no-store');
+
+    const g = await request(port, 'POST', '/oauth/token', {
+      body: { grant_type: 'client_credentials', code: 'x' },
+    });
+    expect(g.body.error).toBe('unsupported_grant_type');
+  });
+
+  it('F9: malformed JSON is a 400 invalid_request, not a 500', async () => {
+    const res = await requestRaw(port, 'POST', '/oauth/register', '{"redirect_uris": [');
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('invalid_request');
+  });
+
+  it('F6: caps the body and per-URI length at 64 KB / 2048 chars', async () => {
+    const huge = await requestRaw(
+      port,
+      'POST',
+      '/oauth/register',
+      JSON.stringify({ redirect_uris: [REDIRECT], client_name: 'x'.repeat(70 * 1024) }),
+    );
+    expect(huge.status).toBe(413);
+    expect(huge.body.error).toBe('invalid_request');
+
+    const long = await request(port, 'POST', '/oauth/register', {
+      body: { redirect_uris: [`https://a.example/${'p'.repeat(2100)}`] },
+    });
+    expect(long.status).toBe(400);
+    expect(long.body.error).toBe('invalid_redirect_uri');
+  });
+
+  it('F12: empty grant_types/response_types arrays are rejected', async () => {
+    for (const extra of [{ grant_types: [] }, { response_types: [] }]) {
+      const res = await request(port, 'POST', '/oauth/register', {
+        body: { redirect_uris: [REDIRECT], ...extra },
+      });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe('invalid_client_metadata');
+    }
+  });
+
+  it('F20: duplicate redirect_uris are stored once', async () => {
+    const res = await request(port, 'POST', '/oauth/register', {
+      body: { redirect_uris: [REDIRECT, REDIRECT] },
+    });
+    expect(res.status).toBe(201);
+    expect(res.body.redirect_uris).toEqual([REDIRECT]);
+  });
+
+  it('F19: a bad client secret does not burn the code', async () => {
+    const reg = await request(port, 'POST', '/oauth/register', {
+      body: { redirect_uris: [REDIRECT], token_endpoint_auth_method: 'client_secret_post' },
+    });
+    const { code, verifier } = await mint(reg.body.client_id);
+    const bad = await request(port, 'POST', '/oauth/token', {
+      body: { code, code_verifier: verifier, client_id: reg.body.client_id },
+    });
+    expect(bad.body.error).toBe('invalid_client');
+    const retry = await request(port, 'POST', '/oauth/token', {
+      body: {
+        code,
+        code_verifier: verifier,
+        client_id: reg.body.client_id,
+        client_secret: reg.body.client_secret,
+      },
+    });
+    expect(retry.status).toBe(200);
+    expect(retry.body.access_token).toBeTruthy();
+  });
+
+  it('F5: registrations expire and behave like unknown clients', async () => {
+    const reg = await request(port, 'POST', '/oauth/register', {
+      body: { redirect_uris: [REDIRECT] },
+    });
+    expect(reg.body.expires_at).toBeGreaterThan(Math.floor(Date.now() / 1000));
+    await new Promise(r => setTimeout(r, 150));
+    const res = await request(port, 'POST', '/oauth/authorize', {
+      body: {
+        tenant_id: tenantB,
+        client_id: reg.body.client_id,
+        redirect_uri: REDIRECT,
+        code_challenge: pkceS256(generateCodeVerifier()),
+      },
+    });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toContain('Unknown client_id');
+  });
+
+  it('F5: rate limits per source and sends Retry-After', async () => {
+    const first = await request(limitedPort, 'POST', '/oauth/register', {
+      body: { redirect_uris: [REDIRECT] },
+    });
+    expect(first.status).toBe(201);
+    const second = await request(limitedPort, 'POST', '/oauth/register', {
+      body: { redirect_uris: [REDIRECT] },
+    });
+    expect(second.status).toBe(201);
+    const third = await request(limitedPort, 'POST', '/oauth/register', {
+      body: { redirect_uris: [REDIRECT] },
+    });
+    expect(third.status).toBe(429);
+    expect(third.body.error).toBe('temporarily_unavailable');
+    expect(Number(third.headers['retry-after'])).toBeGreaterThan(0);
+  });
+
+  it('F17: GET /oauth/register is 405 with Allow: POST', async () => {
+    const res = await request(port, 'GET', '/oauth/register');
+    expect(res.status).toBe(405);
+    expect(res.headers.allow).toBe('POST');
+  });
+
+  it('F16: rejected registrations are audited with the reason', async () => {
+    await request(port, 'POST', '/oauth/register', { body: { redirect_uris: ['not-a-url'] } });
+    const row = getDatabase()
+      .prepare(
+        "SELECT payload FROM audit_events WHERE event_type = 'oauth_register_rejected' ORDER BY rowid DESC LIMIT 1",
+      )
+      .get();
+    expect(row).toBeTruthy();
+    expect(JSON.parse(row.payload).error).toBe('invalid_redirect_uri');
   });
 });
