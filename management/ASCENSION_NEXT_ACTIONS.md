@@ -100,3 +100,25 @@ Next, in priority order:
    visible in a neighbouring tenant's slice; checkpoints give deletion coverage per tenant.
 3. Then M09 step 1/2 (Streamable HTTP transport, discovery docs) — token and verify surfaces merged.
 4. Owner: TECH-004 direction; Owner: M02 IdP pick for SEC-001 step 2. Issue #190 still open.
+
+## Cycle 247 — issue #190 archival checkpoints (draft PR #222)
+
+`fix/audit-archival-checkpoints` (`1a8b2c6`, `c6454c6`; draft PR #222, stacked on #221) closes issue
+#190 (follow-up R1 from the PR #189 review): a truncated chain now verifies from a persisted,
+hash-chained checkpoint whose head equals the boundary `previous_hash`, instead of failing after the
+oldest row is archived. Migration 0004 adds `audit_checkpoints` (global and per-tenant scope);
+`verifyChain` reports `truncated` + `anchored_at_checkpoint`, still rejects a boundary resealed to the
+genesis hash, and falls back to today's reported break when no intact checkpoint covers the boundary.
+`audit_events` stays retention-protected — no automatic archival driver exists yet.
+Gates 139/139 x3, lint/typecheck/format/audit clean, CI `verify` PASS (`b1a51de`, run 46680523469);
+review ACCEPT with F1-F4 non-blocking (`management/M01_ARCHIVAL_CHECKPOINTS_REVIEW.md`).
+
+Next, in priority order:
+
+1. Owner merge decision, in order: #217, #219, #220, #221, then #222 (retarget each to `main` as its
+   parent lands).
+2. Owner: archival policy (retention window + who runs checkpointing) — F1 makes an automated driver
+   depend on it. Until then checkpoints are manual.
+3. Then M09 step 1/2 (Streamable HTTP transport, discovery docs) — token, verify and archival slices
+   are now settled in drafts.
+4. Owner: TECH-004 direction; Owner: M02 IdP pick for SEC-001 step 2.

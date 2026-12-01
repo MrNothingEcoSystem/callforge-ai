@@ -17,6 +17,8 @@ the dispatcher cycle before commit.
 - A boundary row resealed to the genesis hash is still rejected because the seed is the checkpoint
   head, not `0`*64.
 
+Recorded at head `b1a51de`; CI `verify` PASS (run 46680523469).
+
 ## Verdict: ACCEPT, no blocking finding
 
 Gates: `pnpm test` 139/139 x3, `pnpm lint`, `pnpm typecheck`, `pnpm format:check`, `pnpm audit` (0).

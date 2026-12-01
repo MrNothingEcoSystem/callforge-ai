@@ -172,3 +172,36 @@
   not a milestone acceptance. Next digest window opens 18:30Z.
 - Resource use: ~16 min wall, ~75k tokens, one branch, one throwaway worktree (removed), no background
   jobs, no paid calls.
+
+## Cycle 247 — 2026-12-01T15:26-15:45Z — issue #190 archival checkpoints (PR #222)
+
+- Sync: `git fetch`; `origin/main` `28c9040` unchanged; stacked tip `fix/tenant-scoped-audit-verify`
+  at `c785b45`, remote-equal, clean. New branch `fix/audit-archival-checkpoints` cut from that tip —
+  one write lease, #217-#221 untouched.
+- Toolchain: Node v24.11.1 + pnpm 12.18.0 from the pinned scratch toolchain.
+- Task: #190, the follow-up coupled to cycle 246's F1 and the only open audit-layer item; everything
+  else left is an owner gate.
+- Implementation: migration 0004 `audit_checkpoints` (global + per-tenant scope, `chain_head_*` anchor,
+  per-scope checkpoint hash chain); `logger.checkpoint()` / `logger.verifyCheckpoints()`;
+  `verifyChain()` seeds a truncated boundary only from a verified checkpoint whose head equals the
+  boundary `previous_hash`, reports `truncated`/`anchored_at_checkpoint`, still rejects a zeros-reseal
+  at the boundary, and falls back to the reported break when no intact checkpoint covers it. A
+  matching global checkpoint also anchors a tenant slice (hash match is the proof).
+- Tests: 8 new regression tests (anchor after truncation, no-checkpoint fallback, zeros reseal, tamper
+  after anchor, tampered checkpoint chain, per-scope chaining, tenant anchor, global-as-tenant anchor).
+  Suite 139/139 x3 (131 + 8).
+- Gates: lint, typecheck, format:check, audit (0 findings) clean; CI `verify` PASS at `b1a51de`
+  (run 46680523469). One intermediate CI failure was formatting only (`.md` not prettified), fixed in
+  `b1a51de`.
+- Review: cycle-run read-only probes in a detached worktree (P1-P6: truncated anchor, tenant slice,
+  foreign tenant intact, post-anchor tamper caught, checkpoint-row tamper detected) — **ACCEPT**, no
+  blocking finding, F1-F4 non-blocking (`management/M01_ARCHIVAL_CHECKPOINTS_REVIEW.md`).
+- Not done by design: `audit_events` stays in `RETENTION_PROTECTED`; there is no checkpoint scheduler,
+  and a checkpoint must be taken at the boundary before archiving (F1), so the driver needs the owner
+  archival policy.
+- Estimates unchanged: M09 build still ~3 cycles after transport work. Nothing merged, deployed,
+  activated, spent or published.
+- Telegram: not sent — last digest 2026-12-01T12:30Z, next window opens 18:30Z; documented fix, not a
+  milestone acceptance.
+- Resource use: ~19 min wall, ~95k tokens, one branch, one throwaway worktree (removed), no background
+  jobs, no paid calls.
