@@ -10,8 +10,9 @@ import {
   closeStore,
   generateId,
   setTestDatabasePath,
+  hashEventAsync,
 } from '../store.mjs';
-import { createAuditLogger } from '../audit.mjs';
+import { createAuditLogger, hashableEvent } from '../audit.mjs';
 import { join } from 'path';
 import { mkdirSync } from 'fs';
 
@@ -184,6 +185,145 @@ describe('Audit Logger', () => {
 
     const page3 = await auditLogger.getEvents({ limit: 3, offset: 6 });
     expect(page3).toHaveLength(3);
+  });
+
+  it('should verify a partial chain from a mid-chain event without a spurious break', async () => {
+    const first = await auditLogger.log({
+      event_type: 'partial_1',
+      actor_type: 'system',
+      action: 'test',
+    });
+    await auditLogger.log({ event_type: 'partial_2', actor_type: 'system', action: 'test' });
+    await auditLogger.log({ event_type: 'partial_3', actor_type: 'system', action: 'test' });
+
+    const verification = await auditLogger.verifyChain(first.id);
+    expect(verification.valid).toBe(true);
+    expect(verification.errors).toHaveLength(0);
+    expect(verification.events_checked).toBe(3);
+
+    const midId = getDatabase()
+      .prepare('SELECT id FROM audit_events ORDER BY rowid ASC')
+      .all()[1].id;
+    const partial = await auditLogger.verifyChain(midId);
+    expect(partial.valid).toBe(true);
+    expect(partial.errors).toHaveLength(0);
+    expect(partial.events_checked).toBe(2);
+  });
+
+  it('should detect tampering inside a partially verified segment', async () => {
+    await auditLogger.log({ event_type: 'ptamper_1', actor_type: 'system', action: 'test' });
+    const second = await auditLogger.log({
+      event_type: 'ptamper_2',
+      actor_type: 'system',
+      action: 'test',
+    });
+    await auditLogger.log({ event_type: 'ptamper_3', actor_type: 'system', action: 'test' });
+
+    getDatabase()
+      .prepare('UPDATE audit_events SET payload = ? WHERE event_type = ?')
+      .run('{"tampered":true}', 'ptamper_3');
+
+    const verification = await auditLogger.verifyChain(second.id);
+    expect(verification.valid).toBe(false);
+    expect(verification.errors.length).toBeGreaterThan(0);
+  });
+
+  it('flags a mid-chain mutable row forged with a genesis previous_hash on partial verify', async () => {
+    await auditLogger.log({ event_type: 'forge_1', actor_type: 'system', action: 'test' });
+    const second = await auditLogger.log({
+      event_type: 'forge_2',
+      actor_type: 'system',
+      action: 'test',
+    });
+    await auditLogger.log({ event_type: 'forge_3', actor_type: 'system', action: 'test' });
+
+    // Re-hash the row so only the link is forged; the hash stays internally consistent.
+    const db = getDatabase();
+    const row = db.prepare('SELECT * FROM audit_events WHERE id = ?').get(second.id);
+    const forgedHash = await hashEventAsync(
+      hashableEvent({ ...row, previous_hash: '0'.repeat(64) }),
+    );
+    db.prepare('UPDATE audit_events SET previous_hash = ?, event_hash = ? WHERE id = ?').run(
+      '0'.repeat(64),
+      forgedHash,
+      second.id,
+    );
+
+    const verification = await auditLogger.verifyChain(second.id);
+    expect(verification.valid).toBe(false);
+    expect(verification.errors.map(e => e.error)).toContain('Hash chain broken');
+    expect(verification.errors.find(e => e.error === 'Hash chain broken').event_id).toBe(second.id);
+  });
+
+  it('still treats a partial verify anchored at the true genesis event as valid', async () => {
+    const first = await auditLogger.log({
+      event_type: 'genesis_1',
+      actor_type: 'system',
+      action: 'test',
+    });
+    await auditLogger.log({ event_type: 'genesis_2', actor_type: 'system', action: 'test' });
+
+    const verification = await auditLogger.verifyChain(first.id);
+    expect(verification.valid).toBe(true);
+    expect(verification.errors).toHaveLength(0);
+    expect(verification.events_checked).toBe(2);
+  });
+
+  it('hashes the same field set on append and verify', async () => {
+    const event = await auditLogger.log({
+      event_type: 'shape_1',
+      actor_type: 'system',
+      action: 'test',
+    });
+    const db = getDatabase();
+    const row = db.prepare('SELECT * FROM audit_events WHERE id = ?').get(event.id);
+    // The stored row carries extra columns (rowid, event_hash); the selector must confine the
+    // hash input to the hashed fields so those extras never leak into the digest.
+    expect(Object.keys(hashableEvent(row)).sort()).toEqual(
+      [
+        'action',
+        'actor_id',
+        'actor_type',
+        'created_at',
+        'event_type',
+        'id',
+        'payload',
+        'previous_hash',
+        'resource_id',
+        'resource_type',
+        'tenant_id',
+      ].sort(),
+    );
+    expect(await hashEventAsync(hashableEvent(row))).toBe(event.event_hash);
+  });
+
+  it('should reject an unknown fromEventId', async () => {
+    await auditLogger.log({ event_type: 'unknown_anchor', actor_type: 'system', action: 'test' });
+    await expect(auditLogger.verifyChain('does-not-exist')).rejects.toThrow(/unknown audit event/i);
+  });
+
+  it('should order same-timestamp events deterministically by rowid', async () => {
+    const fixedTimestamp = '2026-01-01T00:00:00.000Z';
+    const logged = [];
+    for (let i = 0; i < 6; i++) {
+      logged.push(
+        await auditLogger.log({
+          event_type: `tie_${i}`,
+          actor_type: 'system',
+          action: 'test',
+          created_at: fixedTimestamp,
+        }),
+      );
+    }
+
+    const page1 = await auditLogger.getEvents({ limit: 2, offset: 0 });
+    const page2 = await auditLogger.getEvents({ limit: 2, offset: 2 });
+    const page3 = await auditLogger.getEvents({ limit: 2, offset: 4 });
+
+    const seen = [...page1, ...page2, ...page3].map(e => e.id);
+    expect(new Set(seen).size).toBe(6);
+    // Newest append first, in the exact reverse order of insertion.
+    expect(seen).toEqual(logged.map(e => e.id).reverse());
   });
 
   it('should return chain head', async () => {

@@ -90,8 +90,11 @@ class CallforgeHttpServer {
     });
 
     this.server.listen(PORT, () => {
+      // Report the bound port, not the configured one, so PORT=0 ephemeral binds are observable.
+      const address = this.server.address();
+      const boundPort = address && typeof address === 'object' ? address.port : PORT;
       console.log(
-        `CALLFORGE HTTP server listening on port ${PORT} (simulation: ${SIMULATION_MODE})`,
+        `CALLFORGE HTTP server listening on port ${boundPort} (simulation: ${SIMULATION_MODE})`,
       );
     });
   }
