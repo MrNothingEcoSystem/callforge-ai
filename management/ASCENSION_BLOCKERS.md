@@ -24,6 +24,7 @@
 | TECH-004 | Postgres vs SQLite decision                                       | M03 evaluation                                                        | Design deliverable                                                     |
 | TECH-005 | CALLFORGE dispatcher not yet proven over 2 cycles                 | Pending                                                               | Run + verify recovery                                                  |
 | TECH-017 | Issue #8: MCP tools trusted caller `tenant_id`, scopes unenforced | Fixed on draft PR #220; verify scoped on #221                         | Review passed both; owner merge decision, in order #217/#219/#220/#221 |
+| TECH-019 | 60 open draft PRs with duplicate branches and a migration-0004 collision; merge order unrecorded | Surveyed 2026-12-01 (`MERGE_SEQUENCE_2026-12-01.md`): 59/59 merge clean on main, 19 code-conflict on the stack tip | Close #189/#191/#218/#193/#213 as superseded; merge in the recorded groups; renumber 0004/0013 |
 | TECH-018 | Issue #190: deleting the oldest audit row breaks `verifyChain`    | Fixed on draft PR #222 (checkpoint anchoring); no archival driver yet | Owner archival policy, then merge decision in stack order              |
 
 Engineering continues on independent work whenever a gate is blocked.

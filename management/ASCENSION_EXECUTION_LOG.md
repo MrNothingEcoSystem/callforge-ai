@@ -205,3 +205,26 @@
   milestone acceptance.
 - Resource use: ~19 min wall, ~95k tokens, one branch, one throwaway worktree (removed), no background
   jobs, no paid calls.
+
+## Cycle 248 — 2026-12-01T16:06-16:38Z — merge-queue survey, ledger correction (PR #222 branch)
+
+- Sync: `git fetch`; `origin/main` `28c9040` unchanged; local `fix/audit-archival-checkpoints` =
+  `d279530`, clean, remote-equal. No new branch — this cycle is docs-only on the stack tip.
+- Toolchain: Node v24.11.1 + pnpm 12.18.0 from the pinned scratch toolchain.
+- Selection: all open issues (#1/#2/#4/#5/#6/#8/#190) are already fixed on draft branches and every
+  remaining next-action is an owner gate, so the unblocked work is the owner's merge decision
+  itself — and the recorded merge graph was from cycle 1 and covered 3 of 60 open PRs.
+- Deliverable `management/MERGE_SEQUENCE_2026-12-01.md`: `git merge-tree --write-tree --name-only`
+  of all 59 other open branches against `origin/main` (59/59 clean) and against this tip (19 code
+  conflicts, 54 total once append-only ledger files count), ancestry checks proving five duplicate
+  branches, and an enumeration of migration filenames showing 0004 claimed by both #222 and #196 and
+  0013 by #214. Recorded groups, hazards and the still-gated items; nothing merged.
+- Tests: `pnpm test` 139/139 (14 files), `format:check` clean after prettier on the new doc. Docs
+  only, so lint/typecheck/audit were not re-run.
+- Ledger: TECH-019 added, next-actions and this log entry written; the stale "M09 step 1/2 next"
+  line is corrected (transport already exists on #192).
+- Telegram: not sent — last digest 2026-12-01T12:30Z, window opens 18:30Z, and this is a survey,
+  not a milestone acceptance or failed gate.
+- Resource use: ~30 min wall, ~70k tokens, no worktree, no background jobs, no paid calls.
+  Remaining work unchanged: M09 completion waits on SEC-001 sign-off + the #220 merge; then §7B
+  DCR/CIMD, discovery `iss`, F19 shim, §7G interop.

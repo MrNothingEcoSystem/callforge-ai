@@ -122,3 +122,22 @@ Next, in priority order:
 3. Then M09 step 1/2 (Streamable HTTP transport, discovery docs) — token, verify and archival slices
    are now settled in drafts.
 4. Owner: TECH-004 direction; Owner: M02 IdP pick for SEC-001 step 2.
+
+## Cycle 248 — merge-queue survey (no code branch opened)
+
+60 draft PRs are open and the 2026-11-09 merge graph listed only three of them; M09 "step 1/2" was
+also stale next-action text (the transport already exists on #192). Surveyed the whole queue with
+`git merge-tree` and recorded it in `management/MERGE_SEQUENCE_2026-12-01.md`: 59/59 branches merge
+clean onto `origin/main`, 19 conflict in code files against the stack tip, five are duplicates of
+newer branches (#189→#217, #191→#220, #218→#219, #193→#217, #213→#214), and migration number 0004 is
+claimed by both #222 and #196 (0013 by #214). TECH-019 recorded.
+
+Next, in priority order:
+
+1. Owner: close the five superseded PRs (#189, #191, #218, #193, #213) — that removes the
+   `audit.mjs`/`tools/index.mjs` triple-write before any merge.
+2. Owner merge authorization in the recorded groups: A docs, B #217→#219→#220→#221→#222,
+   C #212→#214, D #194/#215/#216, E #197…#210, F #192 after #220, G #196 last with the 0004
+   renumber.
+3. Owner: archival policy (#222 F1), TECH-004 direction (#216/#196), SEC-001 issuer for #212.
+4. After #220 merges, rebase #192 onto the merged token surface and take the better-sqlite3 12 bump.
