@@ -95,3 +95,31 @@
   acceptance and an owner approval request are both in play this cycle.
 - Records committed at `691e535` (docs only, CI `verify` PASS run 46646042567); remote SHA verified
   equal. Verdict also posted as PR comment 7311119120. Telegram approval-request sent (receipt `sent`).
+
+## Cycle 244 (2026-12-01 13:35Z) — N2/N4 audit follow-up (PR #219)
+
+- Sync: `git fetch`; `origin/main` = `28c9040`, unchanged; working branch `fix/tech-002-audit-followups`
+  at `ed9e354`, remote-equal, clean. New branch `fix/audit-genesis-and-field-selector` cut from that tip
+  (stacked, not from main) — one write lease on the new branch, #217 untouched.
+- Toolchain: Node v24.11.1 (`/root/.hermes/cache/scratch/node24/bin`), pnpm 12.18.0.
+- Task: #217 review findings N2/N4, the two the reviewer flagged as worth doing before the
+  `from_event_id` surface (#8). Owner gates (merge of #217/#215/#214, TECH-004, M02 IdP) untouched.
+- N2: `verifyChain()` skipped the predecessor link whenever the first checked row held a zeros
+  `previous_hash`, so a mid-chain row resealed as genesis passed a partial verify. The skip is now
+  gated on `atChainStart`, true only for a full verify or an anchor with no predecessor row.
+  Regression test reseals the anchor and the whole suffix so all hashes are self-consistent;
+  confirmed it fails on pre-fix code (`partial.valid === true`) and passes at head.
+- N4: `log()` and `verifyChain()` each had their own hashed-field list; both now use one
+  `hashableEvent()` selector. Hash output unchanged (64 hex, full chain valid).
+- Gates: `pnpm test` 115/115 x3 (113 + 2 new), `pnpm lint`, `pnpm typecheck`, `pnpm format:check`,
+  `pnpm audit` (0 findings), `pnpm install --frozen-lockfile` clean. `tests/audit.test.mjs` 15/15 in a
+  detached head worktree; probes: clean full verify true, partial from 2nd row true/3 events, partial
+  from genesis true. CI `verify` PASS run 46658222291 at `bff1d91`. Remote SHA verified equal.
+- Review: cycle-run read-only **ACCEPT**, no blocking finding, `management/M01_N2N4_FOLLOWUP_REVIEW.md`
+  (probe table + pre-fix discrimination check).
+- Not fixed by design: issue #190 oldest-row deletion still reports a break (archival checkpoints).
+- Resource usage: ~16 min wall, one branch, one throwaway worktree (removed), no background jobs.
+  Remaining: owner merge decision on #217 then #219 (retarget to `main` after #217), TECH-004
+  direction, M02 IdP pick; then #8. No merge, deploy, live call, spend or publication this cycle.
+- Telegram: not sent — last digest 2026-12-01T12:30Z (approval request), window ends 18:30Z; this is a
+  documented follow-up, not a milestone acceptance. Next digest window opens 18:30Z.

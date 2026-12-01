@@ -45,3 +45,19 @@ Next, in priority order:
 2. N2/N4 in a small follow-up branch once #217 lands (before any `from_event_id` surface).
 3. Owner: TECH-004 direction (C recommended vs A/B-only).
 4. Owner: M02 IdP pick for SEC-001 step 2 — still the hard gate on M02 acceptance and exposure.
+
+## Cycle 244 — N2/N4 follow-up on draft PR #219
+
+`fix/audit-genesis-and-field-selector` (`bff1d91`, draft PR #219, stacked on #217) fixes the two #217
+review findings worth doing before the `from_event_id` surface: the genesis skip is now gated on the
+anchor having no predecessor (N2), and `log()`/`verifyChain()` share one `hashableEvent()` selector
+(N4). Gates 115/115 x3, lint/typecheck/format/audit clean, CI `verify` PASS; pass review ACCEPT
+(`management/M01_N2N4_FOLLOWUP_REVIEW.md`).
+
+Next, in priority order:
+
+1. Owner merge decision on #217, then #219 (retarget #219 to `main` once #217 lands).
+2. Owner: TECH-004 direction; Owner: M02 IdP pick for SEC-001 step 2.
+3. Then issue #8 (MCP surface) — N2 is now covered, so `from_event_id` can be exposed with a 4xx
+   mapping for the unknown-anchor throw (N3).
+4. Issue #190 archival checkpoints remain open (untouched by #219).
