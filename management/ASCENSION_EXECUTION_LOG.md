@@ -379,6 +379,8 @@
   non-blocking. N1 is real and worth taking next: `handleSimulateCall`/`handleSimulateConversation`
   still do an uncapped `body += chunk` and carry the same corruption behind auth.
   Record `management/M09_DCR_BODY_CAP_REVIEW.md`; docs tip `46c0d9c`.
+- Heads: `133f64a` (fix), `46c0d9c` (review record), `b9285fb` (ledger). The ledger push failed CI on
+  `prettier --check` (management markdown), fixed at `f92f4dc`; CI `verify` PASS run 46726706507.
 - Nothing merged, deployed, activated, spent or published. PR #225 remains draft, stacked on #224.
 - Resource use: ~13 min wall, ~70k tokens, one worktree, one write branch, no paid calls.
 - Remaining work estimate: N1 + F8/F10/F11/F13/F14/F15/F18 ≈ 1 cycle; RFC 7592/CIMD ≈ 1 cycle gated on
