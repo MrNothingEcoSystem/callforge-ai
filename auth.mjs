@@ -155,14 +155,31 @@ export function createAuthMiddleware() {
     /**
      * Require specific scopes
      */
-    requireScopes(..._requiredScopes) {
+    requireScopes(...requiredScopes) {
       return async tenantContext => {
         if (!tenantContext) {
-          return { authorized: false, error: 'Authentication required' };
+          return { authorized: false, status: 401, error: 'Authentication required' };
         }
 
-        // In v0.2, scopes are on the key, not tenant
-        // This is a placeholder for M02 RBAC
+        // Scopes live on the key; the context may be the validation result
+        // ({ tenant, scopes }) or a bare tenant object.
+        const granted = new Set(
+          Array.isArray(tenantContext.scopes)
+            ? tenantContext.scopes
+            : tenantContext.scopes
+              ? [tenantContext.scopes]
+              : [],
+        );
+        const missing = requiredScopes.filter(scope => !granted.has(scope));
+        if (missing.length > 0) {
+          return {
+            authorized: false,
+            status: 403,
+            error: `Insufficient scope: requires ${requiredScopes.join(',')}`,
+            missing,
+          };
+        }
+
         return { authorized: true };
       };
     },
