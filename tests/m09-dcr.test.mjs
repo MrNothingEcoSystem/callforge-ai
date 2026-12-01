@@ -716,3 +716,127 @@ describe('M09 §7B platform hardening (F5-F7/F9/F12/F16/F17/F19/F20)', () => {
     expect(JSON.parse(row.payload).error).toBe('invalid_redirect_uri');
   });
 });
+
+function requestRawChunks(port, path, chunks, gapMs = 15) {
+  return new Promise((resolve, reject) => {
+    const total = chunks.reduce((n, c) => n + c.length, 0);
+    const req = http.request(
+      {
+        host: '127.0.0.1',
+        port,
+        method: 'POST',
+        path,
+        headers: { 'Content-Type': 'application/json', 'Content-Length': total },
+      },
+      res => {
+        let data = '';
+        res.on('data', c => {
+          data += c;
+        });
+        res.on('end', () => resolve({ status: res.statusCode, body: JSON.parse(data || '{}') }));
+      },
+    );
+    req.on('error', reject);
+    let i = 0;
+    const next = () => {
+      if (i >= chunks.length) {
+        req.end();
+        return;
+      }
+      req.write(chunks[i]);
+      i += 1;
+      setTimeout(next, gapMs);
+    };
+    next();
+  });
+}
+
+describe('M09 §7B body buffering and registration capacity', () => {
+  let server;
+  let port;
+
+  beforeAll(async () => {
+    mkdirSync(TEST_DB_DIR, { recursive: true });
+    setTestDatabasePath(TEST_DB_PATH);
+    server = new CallforgeHttpServer();
+    await server.initialize();
+    server.server = http.createServer(listener(server));
+    await new Promise(resolve => server.server.listen(0, resolve));
+    port = server.server.address().port;
+  });
+
+  afterAll(async () => {
+    await server.shutdown();
+  });
+
+  it('preserves a multi-byte client_name split across chunk boundaries', async () => {
+    const name = 'استقبال 📞 reception';
+    const payload = Buffer.from(
+      JSON.stringify({ redirect_uris: [REDIRECT], client_name: name }),
+      'utf8',
+    );
+    // Split inside the first multi-byte character, not on a char boundary.
+    const splitAt = payload.indexOf(0xd8) + 1;
+    const res = await requestRawChunks(port, '/oauth/register', [
+      payload.subarray(0, splitAt),
+      payload.subarray(splitAt, splitAt + 5),
+      payload.subarray(splitAt + 5),
+    ]);
+    expect(res.status).toBe(201);
+    expect(res.body.client_name).toBe(name);
+  });
+
+  it('caps on received bytes, not on re-encoded string length', async () => {
+    const limit = 64 * 1024;
+    // Mixed 1- and 2-byte filler pads to an exact byte count, so the assertion
+    // is about bytes on the wire rather than characters in a string.
+    const build = size => {
+      const base = Buffer.byteLength(
+        JSON.stringify({ redirect_uris: [REDIRECT], client_name: '' }),
+      );
+      let filler = size - base;
+      let name = '';
+      if (filler % 2 === 1) {
+        name += 'a';
+        filler -= 1;
+      }
+      name += 'é'.repeat(filler / 2);
+      return Buffer.from(JSON.stringify({ redirect_uris: [REDIRECT], client_name: name }), 'utf8');
+    };
+    const exact = build(limit);
+    expect(exact.length).toBe(limit);
+    const ok = await requestRawChunks(port, '/oauth/register', [exact], 0);
+    expect(ok.status).toBe(201);
+
+    const over = build(limit + 1);
+    expect(over.length).toBe(limit + 1);
+    const tooBig = await requestRawChunks(port, '/oauth/register', [over], 0);
+    expect(tooBig.status).toBe(413);
+    expect(tooBig.body.error).toBe('invalid_request');
+  });
+
+  it('returns 503 + Retry-After when registration capacity is reached', async () => {
+    const small = new CallforgeHttpServer({ oauthOptions: { maxRegisteredClients: 2 } });
+    await small.initialize();
+    small.server = http.createServer(listener(small));
+    await new Promise(resolve => small.server.listen(0, resolve));
+    const smallPort = small.server.address().port;
+    try {
+      for (let i = 0; i < 2; i += 1) {
+        const res = await request(smallPort, 'POST', '/oauth/register', {
+          body: { redirect_uris: [REDIRECT] },
+        });
+        expect(res.status).toBe(201);
+      }
+      const full = await request(smallPort, 'POST', '/oauth/register', {
+        body: { redirect_uris: [REDIRECT] },
+      });
+      expect(full.status).toBe(503);
+      expect(full.body.error).toBe('temporarily_unavailable');
+      expect(full.headers['retry-after']).toBe('60');
+      expect(full.headers['cache-control']).toBe('no-store');
+    } finally {
+      await small.shutdown();
+    }
+  });
+});

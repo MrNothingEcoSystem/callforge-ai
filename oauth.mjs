@@ -268,6 +268,8 @@ export function createOAuthServer(options = {}) {
   const registerRateWindowMs = options.registerRateWindowMs ?? REGISTER_RATE_WINDOW_MS;
   const registerRateMax = options.registerRateMax ?? REGISTER_RATE_MAX;
   const registrationTtlMs = options.registrationTtlMs ?? REGISTRATION_TTL_MS;
+  // Exposed as an option so the 503 capacity path is testable without 500 registrations.
+  const maxRegisteredClients = options.maxRegisteredClients ?? MAX_REGISTERED_CLIENTS;
   // F5: per-source sliding window so an unauthenticated caller cannot churn the registry.
   const registerWindows = new Map();
   // B1: never derive the sim exemption from live map size — eviction would re-open F4.
@@ -396,9 +398,12 @@ export function createOAuthServer(options = {}) {
 
       // Capacity is checked after validation so a bad request gets its 400 even on a full registry.
       evictExpiredClients();
-      if (registeredClients.size >= MAX_REGISTERED_CLIENTS) {
+      if (registeredClients.size >= maxRegisteredClients) {
         return {
           status: 503,
+          // RFC 6749 §5.2: a temporarily_unavailable caller should back off
+          // rather than retry immediately into the same full registry.
+          retry_after: 60,
           error: 'temporarily_unavailable',
           error_description: 'Client registration capacity reached',
         };

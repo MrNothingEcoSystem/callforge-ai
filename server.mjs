@@ -31,29 +31,37 @@ const MAX_JSON_BODY_BYTES = 64 * 1024;
 
 function readJsonBody(req) {
   return new Promise((resolve, reject) => {
-    let body = '';
+    // F6 follow-up: accumulate raw Buffer chunks and decode once. Decoding each
+    // chunk to a string silently splits multi-byte characters at chunk
+    // boundaries (U+FFFD corruption) and makes the cap measure re-encoded bytes
+    // rather than bytes received.
+    const chunks = [];
+    let length = 0;
     let tooLarge = false;
     req.on('data', chunk => {
       if (tooLarge) {
         return;
       }
-      body += chunk;
-      if (Buffer.byteLength(body) > MAX_JSON_BODY_BYTES) {
+      length += chunk.length;
+      if (length > MAX_JSON_BODY_BYTES) {
         tooLarge = true;
+        omitChunks(chunks);
         reject(
           Object.assign(new Error('Request body too large'), {
             status: 413,
             oauthError: 'invalid_request',
           }),
         );
+        return;
       }
+      chunks.push(chunk);
     });
     req.on('end', () => {
       if (tooLarge) {
         return;
       }
       try {
-        resolve(JSON.parse(body || '{}'));
+        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'));
       } catch (e) {
         // F9: malformed JSON is a client error, not a 500.
         reject(
@@ -66,6 +74,11 @@ function readJsonBody(req) {
     });
     req.on('error', reject);
   });
+}
+
+/** Drop buffered chunks so an oversize body stops pinning memory while it drains. */
+function omitChunks(chunks) {
+  chunks.length = 0;
 }
 
 /**
@@ -92,7 +105,7 @@ function sendOAuthError(res, err, fallbackStatus = 400) {
     'Cache-Control': 'no-store',
     Pragma: 'no-cache',
   };
-  if (status === 429 && err?.retry_after) {
+  if ((status === 429 || status === 503) && err?.retry_after) {
     headers['Retry-After'] = String(err.retry_after);
   }
   res.writeHead(status, headers);
