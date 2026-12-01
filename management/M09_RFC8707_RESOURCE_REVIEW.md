@@ -46,3 +46,11 @@ F1-F3 are remediated on the same branch, before the DCR/CIMD work as recommended
 
 Gates after remediation: suite 149/149 x3, lint, typecheck, format, `pnpm audit --audit-level=high`
 clean. P5/P6 in the probe table above now yield 200 with a canonical `aud` instead of 400.
+
+## Post-remediation read-only verification (2831bb7)
+
+Detached worktree, direct authorize probes: `…/mcp/` and `//` accepted → canonical `aud`; uppercase
+host accepted; whitespace trimmed; any scheme/host/port/path that is not the canonical resource still
+400 (http vs https origin, `:8443`, `/mcp/extra`, uppercase path are NOT over-normalized). Unit-level
+canonicalizer cases cover default-port and query/fragment stripping. CI `verify` PASS run 46701765090
+on 2831bb7. Verdict for the remediation: **ACCEPT**, no blocking finding.

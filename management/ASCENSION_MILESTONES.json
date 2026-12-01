@@ -2,7 +2,7 @@
   "program": "CALLFORGE OMEGA \u2014 Project Ascension",
   "directive_version": "1.0",
   "canonical_repository": "MrNothingEcoSystem/callforge-ai",
-  "updated_at": "2026-12-01T17:20:00Z",
+  "updated_at": "2026-12-01T17:33:00Z",
   "milestones": [
     {
       "id": "M00",
@@ -147,12 +147,12 @@
         "date": "2026-12-01",
         "branch": "fix/m09-rfc8707-resource",
         "pr": 223,
-        "head": "6335b8e",
+        "head": "2831bb7",
         "delivers": "RFC 9728 protected-resource metadata (both well-known paths, unauthenticated), RFC 8707 resource indicator on /oauth/authorize with aud binding, accepted-audience validation, WWW-Authenticate challenges (resource_metadata on 401, scope on 403)",
         "constraint": "resource URL only exists when CALLFORGE_PUBLIC_URL is set; otherwise the opaque callforge-api audience and v0.2 behaviour are preserved",
         "open": "real IdP issuer (SEC-001), DCR/CIMD",
         "state": "draft, stacked on #222",
-        "tests": "146/146 x3",
+        "tests": "149/149 x3",
         "review": {
           "date": "2026-12-01",
           "verdict": "ACCEPT for merge consideration",
@@ -170,8 +170,10 @@
           "state": "F1 F2 F3 fixed on branch",
           "tests": "149/149 x3",
           "gates": "lint/typecheck/format/audit clean",
-          "note": "canonical origin+path comparison and storage; resource echoed at authorize with aud"
-        }
+          "note": "canonical origin+path comparison and storage; resource echoed at authorize with aud",
+          "review": "post-remediation read-only ACCEPT (edge-case probes, no over-normalization)"
+        },
+        "ci": "pass run 46701765090 on 2831bb7"
       }
     },
     {

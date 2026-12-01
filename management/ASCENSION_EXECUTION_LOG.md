@@ -283,3 +283,6 @@
 - Remaining work estimate unchanged for the branch: DCR/CIMD plus the aud-set on authorize-response
   documentation is ~1 cycle; the branch is then feature-complete for M09 OAuth conformance short of the
   owner IdP decision.
+- Verification: read-only edge-case probes in a detached worktree at `2831bb7` (slash and double-slash
+  accepted, uppercase host accepted, whitespace trimmed; http scheme, non-default port, extra path and
+  uppercase path still rejected) — ACCEPT, no over-normalization. CI `verify` PASS run 46701765090.
