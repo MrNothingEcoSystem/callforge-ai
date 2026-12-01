@@ -223,6 +223,9 @@
   only, so lint/typecheck/audit were not re-run.
 - Ledger: TECH-019 added, next-actions and this log entry written; the stale "M09 step 1/2 next"
   line is corrected (transport already exists on #192).
+- Heads: `edf6bf1` (survey + ledger), `98c00cd` (prettier on the blocker row, remote-equal); CI
+  `verify` SUCCESS run 46687778461 at `98c00cd`; PR #222 comment
+  `#issuecomment-7317132979`.
 - Telegram: not sent — last digest 2026-12-01T12:30Z, window opens 18:30Z, and this is a survey,
   not a milestone acceptance or failed gate.
 - Resource use: ~30 min wall, ~70k tokens, no worktree, no background jobs, no paid calls.
