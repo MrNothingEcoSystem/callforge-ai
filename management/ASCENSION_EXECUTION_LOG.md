@@ -458,8 +458,9 @@
 - N3 (`36fc1a1`): `com.example.app:cb` parses with hostname `cb` in WHATWG URL, so the
   authority-component rule never fired; RFC 8252 §7.1 allows one slash and an absolute path, so
   the private-use pathname must start with `/`. Both new tests fail on `47dd34b`, pass after.
-- Tests: suite 201/201 x3, eslint 0, tsc, prettier, `pnpm audit --prod` clean. CI `verify` PASS run
-  46892001223 at `36fc1a1`.
+- Tests: suite 201/201 x3, eslint 0, tsc, prettier, `pnpm audit --prod` clean. CI `verify` PASS on the
+  tip containing `36fc1a1` (`696863c`, run 46892263143); the review record commit `258e7d6` also passed
+  (run 46892001223).
 - Heads: `47dd34b` (F8/F10/F11, prior cycle), `36fc1a1` (N1/N3), `258e7d6` (review record).
   PR #225 remains draft on #224.
 - Open: N2 (no-scope registration is uncapped), N4 (userinfo kept in stored URI), F13/F14/F15/F18.

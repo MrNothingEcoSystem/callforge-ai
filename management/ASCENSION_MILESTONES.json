@@ -239,7 +239,7 @@
         "delivers": "RFC 8252 \u00a77.1 private-use scheme redirects, canonical redirect storage (host case, default port, trailing empty fragment), private-use path form, registered-scope default and space-separated scope",
         "remediation": "36fc1a1 (review N1 empty-scope message, N3 rootless private-use path)",
         "tests": "suite 201/201 x3; F8/F10/F11 file fails 6/8 on parent 4d3f09b",
-        "ci": "pass (run 46892001223)",
+        "ci": "pass (runs 46892001223 at 258e7d6, 46892263143 at tip 696863c)",
         "review": "cycle-run read-only ACCEPT, 5 non-blocking; N1/N3 fixed (management/M09_F8F10F11_REVIEW.md)",
         "open": "N2 client registered without scope is uncapped, N4 userinfo kept in stored URI, N5 ledger lag; F13/F14/F15/F18 still open"
       }
