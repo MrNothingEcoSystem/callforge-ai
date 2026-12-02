@@ -464,6 +464,7 @@
 - Heads: `47dd34b` (F8/F10/F11, prior cycle), `36fc1a1` (N1/N3), `258e7d6` (review record).
   PR #225 remains draft on #224.
 - Open: N2 (no-scope registration is uncapped), N4 (userinfo kept in stored URI), F13/F14/F15/F18.
+- Telegram: one digest sent 13:33Z (previous 19:06Z on 2026-12-01, window open), CLI returned `sent`.
 - Nothing merged, deployed, activated, spent or published.
 - Resource use: ~15 min wall, ~85k tokens, one worktree, one write branch, one review worktree,
   no paid calls, no reviewer subagent (delegate_task unavailable in this profile).
