@@ -439,3 +439,32 @@
   milestone acceptance or gate failure.
 - CI `verify` PASS run 46740928856 at `e75e46a`.
 - Branch tip `e454620` CI `verify` PASS run 46741133867; remote SHA verified equal, PR #225 draft, review worktree reclaimed.
+
+## Cycle 256 — 2026-12-02T13:25Z–13:40Z — F8/F10/F11 review and N1/N3 remediation
+
+- Sync check: `origin/main` `28c9040` is an ancestor of HEAD; `fix/m09-dcr-hardening` opened level
+  with its remote at `47dd34b`. One write lease, no legacy-repo writes.
+- Toolchain: `/root/.hermes/cache/scratch/node24` had been idle-pruned (only system node 22.22.1,
+  below the repo's `engines: >=24`). Re-provisioned node v24.23.0 from nodejs.org before any gate.
+- Unrecorded work found: `47dd34b` (F8/F10/F11) was already pushed with CI PASS but had no ledger
+  entry and no review (review finding N5). This cycle closed the gap instead of starting new code.
+- Review (read-only detached worktree at the exact SHA + live-server probes): ACCEPT for F8/F10/F11,
+  five non-blocking findings. Discrimination first re-verified: the committed file fails 6 of 8 on
+  the parent `4d3f09b`. Probes confirmed private-use query matching, upper-case scheme tolerance,
+  path-suffix and different-query rejection, loopback any-port acceptance with host pinning,
+  duplicate collapsing, the 5-URI bound, the 2048-char cap, and the registration scope cap.
+- N1 (`36fc1a1`): `scope: ''` parsed to `[]` and returned "Role does not allow any requested
+  scope"; now "No scope requested".
+- N3 (`36fc1a1`): `com.example.app:cb` parses with hostname `cb` in WHATWG URL, so the
+  authority-component rule never fired; RFC 8252 §7.1 allows one slash and an absolute path, so
+  the private-use pathname must start with `/`. Both new tests fail on `47dd34b`, pass after.
+- Tests: suite 201/201 x3, eslint 0, tsc, prettier, `pnpm audit --prod` clean. CI `verify` PASS run
+  46892001223 at `36fc1a1`.
+- Heads: `47dd34b` (F8/F10/F11, prior cycle), `36fc1a1` (N1/N3), `258e7d6` (review record).
+  PR #225 remains draft on #224.
+- Open: N2 (no-scope registration is uncapped), N4 (userinfo kept in stored URI), F13/F14/F15/F18.
+- Nothing merged, deployed, activated, spent or published.
+- Resource use: ~15 min wall, ~85k tokens, one worktree, one write branch, one review worktree,
+  no paid calls, no reviewer subagent (delegate_task unavailable in this profile).
+- Remaining work estimate: F13/F14/F15/F18 + N2/N4 ≈ 1 cycle; RFC 7592/CIMD/durability ≈ 1 cycle
+  each, gated on the owner durability decision. Merge order and the IdP pick stay owner-gated.

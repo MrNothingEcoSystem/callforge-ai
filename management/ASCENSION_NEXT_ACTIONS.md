@@ -280,3 +280,25 @@ Next, in priority order:
 3. RFC 7592 management + CIMD + registry durability — all three need the durability decision.
 4. Owner: M02 IdP pick for SEC-001 step 2 (settles whether this AS survives at all in prod).
 5. Owner: archival policy (#222 F1); TECH-004 direction; restore a working Codex login.
+
+## Cycle 256 — F8/F10/F11 landed (`47dd34b`), reviewed, N1/N3 fixed (`36fc1a1`)
+
+`fix/m09-dcr-hardening` (PR #225, draft, stacked on #224) now carries RFC 8252 §7.1 private-use
+scheme redirects (reverse-DNS scheme required, authority component rejected), canonical redirect
+storage so host case and default-port drift cannot break matching, rejection of a trailing empty
+fragment with dedupe after canonicalisation, a private-use path that must be absolute, and F11's
+registered-scope default with space-separated scope strings honoured. F8/F10/F11 tests fail 6/8 on
+the parent. Cycle-run read-only review at `47dd34b`: ACCEPT, five non-blocking; N1 (empty scope
+reported as a role error) and N3 (rootless `scheme:path` accepted because WHATWG URL parses it as a
+host) fixed at `36fc1a1`. Suite 201/201 x3, lint/tsc/prettier/audit clean, CI `verify` PASS run 46892001223. Record: `management/M09_F8F10F11_REVIEW.md`.
+
+Next, in priority order:
+
+1. Owner merge decision unchanged: #217, #219, #220, #221, #222, #223, #224, then #225.
+2. F13/F14/F15/F18 — the remaining DCR review findings; N2 (client registered without scope is
+   uncapped) and N4 (userinfo retained in the stored URI) come with them.
+3. RFC 7592 management + CIMD + registry durability — all three need the owner durability decision.
+4. Owner: M02 IdP pick for SEC-001 step 2 (settles whether this AS survives at all in prod).
+5. Owner: archival policy (#222 F1); TECH-004 direction; restore a working Codex login.
+6. Toolchain note: `node24/` had been pruned from the scratch dir; re-provisioned (v24.23.0) this
+   cycle. Re-check it before the gates every cycle.

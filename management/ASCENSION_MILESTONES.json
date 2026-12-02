@@ -2,7 +2,7 @@
   "program": "CALLFORGE OMEGA \u2014 Project Ascension",
   "directive_version": "1.0",
   "canonical_repository": "MrNothingEcoSystem/callforge-ai",
-  "updated_at": "2026-12-01T19:00:00Z",
+  "updated_at": "2026-12-02T13:35:00Z",
   "milestones": [
     {
       "id": "M00",
@@ -230,6 +230,18 @@
         },
         "residuals": "lazy window-map purge (bounded by distinct sources, no dedicated test); RFC 7592/CIMD/durability still open",
         "state": "draft, stacked on #224"
+      },
+      "f8f10f11": {
+        "date": "2026-12-02",
+        "branch": "fix/m09-dcr-hardening",
+        "pr": 225,
+        "sha": "47dd34be6569319e1a2612eba04745b138a2cdd9",
+        "delivers": "RFC 8252 \u00a77.1 private-use scheme redirects, canonical redirect storage (host case, default port, trailing empty fragment), private-use path form, registered-scope default and space-separated scope",
+        "remediation": "36fc1a1 (review N1 empty-scope message, N3 rootless private-use path)",
+        "tests": "suite 201/201 x3; F8/F10/F11 file fails 6/8 on parent 4d3f09b",
+        "ci": "pass (run 46892001223)",
+        "review": "cycle-run read-only ACCEPT, 5 non-blocking; N1/N3 fixed (management/M09_F8F10F11_REVIEW.md)",
+        "open": "N2 client registered without scope is uncapped, N4 userinfo kept in stored URI, N5 ledger lag; F13/F14/F15/F18 still open"
       }
     },
     {
