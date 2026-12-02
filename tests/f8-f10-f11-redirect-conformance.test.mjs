@@ -128,6 +128,20 @@ describe('M09 review F8/F10/F11 redirect and scope conformance', () => {
       const insecure = await register(port, { redirect_uris: ['http://example.com/cb'] });
       expect(insecure.status).toBe(400);
     });
+
+    it('requires the single-slash absolute path a private-use scheme needs', async () => {
+      // RFC 8252 §7.1: "only a single slash ("/") appears after the scheme
+      // component" and the path is absolute. A rootless `scheme:path` parses
+      // with hostname "cb" in WHATWG URL, so it must not slip through.
+      for (const uri of ['com.example.app:cb', 'com.example.app:', 'com.example.app:']) {
+        const res = await register(port, { redirect_uris: [uri] });
+        expect(res.status, uri).toBe(400);
+        expect(res.body.error).toBe('invalid_redirect_uri');
+      }
+
+      const bareSlash = await register(port, { redirect_uris: ['com.example.app:/'] });
+      expect(bareSlash.status).toBe(201);
+    });
   });
 
   describe('F10 redirect normalisation', () => {
@@ -212,6 +226,24 @@ describe('M09 review F8/F10/F11 redirect and scope conformance', () => {
       });
       expect(over.status).toBe(400);
       expect(over.body.error).toContain('exceeds the client registration');
+    });
+
+    it('rejects an explicitly empty scope with its own message', async () => {
+      const reg = await register(port, {
+        redirect_uris: ['https://app.example.com/cb'],
+        scope: 'read',
+      });
+      expect(reg.status).toBe(201);
+
+      const empty = await authorize(port, {
+        tenant_id: tenantA,
+        client_id: reg.body.client_id,
+        redirect_uri: 'https://app.example.com/cb',
+        scope: '',
+        code_challenge: pkceS256(generateCodeVerifier()),
+      });
+      expect(empty.status).toBe(400);
+      expect(empty.body.error).toContain('No scope requested');
     });
 
     it('still defaults to read for an unregistered sim client', async () => {

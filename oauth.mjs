@@ -228,8 +228,10 @@ function normalizeRedirectUri(raw) {
   }
   // RFC 8252 §7.1: a private-use scheme is reverse-DNS named, carries its
   // discriminating path directly and has no authority component.
+  // RFC 8252 §7.1 ABNF: privateuse-uri = scheme ":" path-absolute — the path
+  // must be absolute, so `com.example.app:cb` (no slash) is not conforming.
   const scheme = url.protocol.slice(0, -1);
-  if (!PRIVATE_USE_SCHEME.test(scheme) || url.hostname || url.pathname === '') {
+  if (!PRIVATE_USE_SCHEME.test(scheme) || url.hostname || !url.pathname.startsWith('/')) {
     return null;
   }
   return url.href;
@@ -513,6 +515,9 @@ export function createOAuthServer(options = {}) {
         requested = (Array.isArray(scope) ? scope : String(scope).split(' '))
           .map(s => String(s).trim())
           .filter(Boolean);
+      }
+      if (requested.length === 0) {
+        return { error: 'No scope requested: send at least one scope or omit the parameter' };
       }
       if (requested.some(s => !ALL_SCOPES.has(s))) {
         return { error: 'Unknown scope requested' };
