@@ -24,6 +24,19 @@ function dcrEnabled() {
   return process.env.CALLFORGE_DCR !== 'off';
 }
 const TOKEN_TTL_SECONDS = 15 * 60;
+/** F18: only digests of secrets/tokens are kept for verification. */
+const REGISTRATION_ACCESS_TOKEN_PREFIX = 'cf_reg_';
+
+function digest(value) {
+  return createHash('sha256').update(String(value)).digest('hex');
+}
+
+/** Constant-time digest comparison that never throws on length drift. */
+function digestEquals(presented, expectedHex) {
+  const a = Buffer.from(digest(presented), 'hex');
+  const b = Buffer.from(expectedHex, 'hex');
+  return a.length === b.length && timingSafeEqual(a, b);
+}
 
 export const ROLES = {
   tenant_admin: ['simulate', 'read', 'audit', 'admin'],
@@ -301,6 +314,93 @@ export function hasScopes(context, required) {
   return required.every(s => granted.has(s));
 }
 
+/**
+ * RFC 7591 §2 client metadata validation, shared by registration and the
+ * RFC 7592 update path so the two cannot drift.
+ */
+function validateClientMetadata(input) {
+  const normalizedUris = Array.isArray(input.redirect_uris)
+    ? input.redirect_uris.map(normalizeRedirectUri)
+    : null;
+  if (!normalizedUris || normalizedUris.some(uri => uri === null)) {
+    return {
+      error: 'invalid_redirect_uri',
+      error_description:
+        'redirect_uris must contain 1-5 absolute URIs: https (http only on loopback), a reverse-DNS private-use scheme, no fragment, at most 2048 characters each',
+    };
+  }
+  // Store the canonical form so host case, default ports and a private-use
+  // scheme's exact spelling cannot drift between registration and authorize.
+  // Dedupe before the 1-5 bound so repeats of one URI do not spend the budget.
+  const redirectUris = [...new Set(normalizedUris)];
+  if (redirectUris.length === 0 || redirectUris.length > 5) {
+    return {
+      error: 'invalid_redirect_uri',
+      error_description: 'redirect_uris must contain 1-5 distinct URIs',
+    };
+  }
+  const grantTypes = input.grant_types ?? ['authorization_code'];
+  if (
+    !Array.isArray(grantTypes) ||
+    grantTypes.length === 0 ||
+    grantTypes.some(g => g !== 'authorization_code')
+  ) {
+    return {
+      error: 'invalid_client_metadata',
+      error_description: 'Only the authorization_code grant is supported',
+    };
+  }
+  const responseTypes = input.response_types ?? ['code'];
+  if (
+    !Array.isArray(responseTypes) ||
+    responseTypes.length === 0 ||
+    responseTypes.some(r => r !== 'code')
+  ) {
+    return {
+      error: 'invalid_client_metadata',
+      error_description: 'Only the code response type is supported',
+    };
+  }
+  const authMethod = input.token_endpoint_auth_method ?? 'none';
+  if (!['none', 'client_secret_post'].includes(authMethod)) {
+    return {
+      error: 'invalid_client_metadata',
+      error_description: 'token_endpoint_auth_method must be none or client_secret_post',
+    };
+  }
+  const { scopes, error: scopeError } = normalizeScopeInput(input.scope);
+  if (scopeError) {
+    return { error: 'invalid_client_metadata', error_description: scopeError };
+  }
+  if (input.client_name !== undefined && typeof input.client_name !== 'string') {
+    return {
+      error: 'invalid_client_metadata',
+      error_description: 'client_name must be a string',
+    };
+  }
+  return { redirectUris, grantTypes, responseTypes, authMethod, scopes };
+}
+
+/** RFC 7591 §3.2.1-shaped view of a record (epoch seconds, space-joined scope). */
+function clientMetadata(record) {
+  return {
+    client_id: record.client_id,
+    client_id_issued_at: record.client_id_issued_at,
+    expires_at: Math.floor(record.expires_at / 1000),
+    client_name: record.client_name,
+    redirect_uris: [...record.redirect_uris],
+    grant_types: [...record.grant_types],
+    response_types: [...record.response_types],
+    token_endpoint_auth_method: record.token_endpoint_auth_method,
+    scope: record.scope ? record.scope.join(' ') : undefined,
+    client_secret: record.client_secret,
+    client_secret_expires_at: record.client_secret_expires_at,
+  };
+}
+
+/** Registration access tokens are a different prefix from client secrets. */
+export const REGISTRATION_ACCESS_TOKEN = REGISTRATION_ACCESS_TOKEN_PREFIX;
+
 export function createOAuthServer(options = {}) {
   const pendingCodes = new Map();
   const registeredClients = new Map();
@@ -353,13 +453,36 @@ export function createOAuthServer(options = {}) {
     return { allowed: true };
   }
 
+  /** Resolve + authenticate a management request. */
+  function authorizeRegistration(clientId, registrationAccessToken) {
+    const record = getClient(clientId);
+    if (!record || !record.registration_access_token_hash) {
+      return { status: 401, error: 'invalid_token', error_description: 'Unknown client' };
+    }
+    if (!registrationAccessToken) {
+      return {
+        status: 401,
+        error: 'invalid_token',
+        error_description: 'Registration access token required',
+      };
+    }
+    if (!digestEquals(registrationAccessToken, record.registration_access_token_hash)) {
+      return {
+        status: 401,
+        error: 'invalid_token',
+        error_description: 'Invalid registration access token',
+      };
+    }
+    return record;
+  }
+
   return {
     /**
      * RFC 7591 dynamic client registration. In-memory like the code store:
      * this is the dev stand-in for the real IdP, so registrations do not
      * survive a restart.
      */
-    registerClient(input, { remoteAddress = 'unknown' } = {}) {
+    registerClient(input, { remoteAddress = 'unknown', baseUrl = '' } = {}) {
       if (!dcrEnabled()) {
         return {
           status: 403,
@@ -379,65 +502,11 @@ export function createOAuthServer(options = {}) {
           error_description: 'Too many client registration requests; retry later',
         };
       }
-      const normalizedUris = Array.isArray(input.redirect_uris)
-        ? input.redirect_uris.map(normalizeRedirectUri)
-        : null;
-      if (!normalizedUris || normalizedUris.some(uri => uri === null)) {
-        return {
-          error: 'invalid_redirect_uri',
-          error_description:
-            'redirect_uris must contain 1-5 absolute URIs: https (http only on loopback), a reverse-DNS private-use scheme, no fragment, at most 2048 characters each',
-        };
+      const metadata = validateClientMetadata(input);
+      if (metadata.error) {
+        return { error: metadata.error, error_description: metadata.error_description };
       }
-      // Store the canonical form so host case, default ports and a private-use
-      // scheme's exact spelling cannot drift between registration and authorize.
-      // Dedupe before the 1-5 bound so repeats of one URI do not spend the budget.
-      const redirectUris = [...new Set(normalizedUris)];
-      if (redirectUris.length === 0 || redirectUris.length > 5) {
-        return {
-          error: 'invalid_redirect_uri',
-          error_description: 'redirect_uris must contain 1-5 distinct URIs',
-        };
-      }
-      const grantTypes = input.grant_types ?? ['authorization_code'];
-      if (
-        !Array.isArray(grantTypes) ||
-        grantTypes.length === 0 ||
-        grantTypes.some(g => g !== 'authorization_code')
-      ) {
-        return {
-          error: 'invalid_client_metadata',
-          error_description: 'Only the authorization_code grant is supported',
-        };
-      }
-      const responseTypes = input.response_types ?? ['code'];
-      if (
-        !Array.isArray(responseTypes) ||
-        responseTypes.length === 0 ||
-        responseTypes.some(r => r !== 'code')
-      ) {
-        return {
-          error: 'invalid_client_metadata',
-          error_description: 'Only the code response type is supported',
-        };
-      }
-      const authMethod = input.token_endpoint_auth_method ?? 'none';
-      if (!['none', 'client_secret_post'].includes(authMethod)) {
-        return {
-          error: 'invalid_client_metadata',
-          error_description: 'token_endpoint_auth_method must be none or client_secret_post',
-        };
-      }
-      const { scopes, error: scopeError } = normalizeScopeInput(input.scope);
-      if (scopeError) {
-        return { error: 'invalid_client_metadata', error_description: scopeError };
-      }
-      if (input.client_name !== undefined && typeof input.client_name !== 'string') {
-        return {
-          error: 'invalid_client_metadata',
-          error_description: 'client_name must be a string',
-        };
-      }
+      const { redirectUris, grantTypes, responseTypes, authMethod, scopes } = metadata;
 
       // Capacity is checked after validation so a bad request gets its 400 even on a full registry.
       evictExpiredClients();
@@ -465,18 +534,23 @@ export function createOAuthServer(options = {}) {
       };
       if (authMethod === 'client_secret_post') {
         record.client_secret = b64url(randomBytes(32));
+        // F18: verification runs against the digest; the plaintext copy is kept
+        // only because RFC 7592 §3.1 requires the AS to be able to return it.
+        record.client_secret_hash = digest(record.client_secret);
         // RFC 7591 §3.2.1: required whenever a secret is issued. The secret
         // cannot outlive the registration TTL, so it expires with it.
         record.client_secret_expires_at = Math.floor(record.expires_at / 1000);
       }
+      const registrationAccessToken = `${REGISTRATION_ACCESS_TOKEN_PREFIX}${b64url(randomBytes(32))}`;
+      record.registration_access_token_hash = digest(registrationAccessToken);
+      record.client_uri = `${baseUrl}/oauth/register/${record.client_id}`;
       registeredClients.set(record.client_id, record);
       everRegistered = true;
       return {
         client: {
-          ...record,
-          // Non-blocking 1: echo epoch seconds, not the internal millisecond deadline.
-          expires_at: Math.floor(record.expires_at / 1000),
-          scope: scopes ? scopes.join(' ') : undefined,
+          ...clientMetadata(record),
+          registration_access_token: registrationAccessToken,
+          registration_client_uri: `${baseUrl}/oauth/register/${record.client_id}`,
         },
       };
     },
@@ -620,12 +694,7 @@ export function createOAuthServer(options = {}) {
       }
       const client = getClient(record.client_id);
       if (client?.token_endpoint_auth_method === 'client_secret_post') {
-        const presentedSecret = Buffer.from(client_secret || '');
-        const expectedSecret = Buffer.from(client.client_secret);
-        if (
-          presentedSecret.length !== expectedSecret.length ||
-          !timingSafeEqual(presentedSecret, expectedSecret)
-        ) {
+        if (!digestEquals(client_secret || '', client.client_secret_hash)) {
           // F19: the code stays redeemable so a corrected secret retry works.
           return {
             status: 401,
@@ -662,6 +731,72 @@ export function createOAuthServer(options = {}) {
         expires_in: TOKEN_TTL_SECONDS,
         scope: record.scope.join(' '),
       };
+    },
+
+    /**
+     * RFC 7592 §2 management read (GET). Authentication is the
+     * registration_access_token issued at registration; an unknown or expired
+     * client id and a wrong token both answer 401 so ids are not enumerable.
+     */
+    readRegisteredClient(clientId, registrationAccessToken) {
+      const record = authorizeRegistration(clientId, registrationAccessToken);
+      if (record.error) {
+        return record;
+      }
+      return { client: { ...clientMetadata(record), registration_client_uri: record.client_uri } };
+    },
+
+    /**
+     * RFC 7592 §3 full metadata replacement (PUT). The client id is immutable,
+     * the secret is not rotated here, and the redirect/scope rules are the
+     * registration ones so an update cannot widen what it was not granted.
+     */
+    updateRegisteredClient(clientId, registrationAccessToken, input) {
+      const record = authorizeRegistration(clientId, registrationAccessToken);
+      if (record.error) {
+        return record;
+      }
+      if (!input || typeof input !== 'object' || Array.isArray(input)) {
+        return {
+          status: 400,
+          error: 'invalid_client_metadata',
+          error_description: 'Body must be a JSON object',
+        };
+      }
+      if (input.client_id !== undefined && input.client_id !== clientId) {
+        return {
+          status: 400,
+          error: 'invalid_client_metadata',
+          error_description: 'client_id is immutable',
+        };
+      }
+      const metadata = validateClientMetadata(input);
+      if (metadata.error) {
+        return {
+          status: 400,
+          error: metadata.error,
+          error_description: metadata.error_description,
+        };
+      }
+      record.redirect_uris = [...metadata.redirectUris];
+      record.grant_types = [...metadata.grantTypes];
+      record.response_types = [...metadata.responseTypes];
+      record.token_endpoint_auth_method = metadata.authMethod;
+      record.scope = metadata.scopes;
+      // RFC 7592 §3: an omitted client_name clears it rather than persisting
+      // a stale value the client no longer asserts.
+      record.client_name = input.client_name ? input.client_name.slice(0, 200) : undefined;
+      return { client: { ...clientMetadata(record), registration_client_uri: record.client_uri } };
+    },
+
+    /** RFC 7592 §4 delete. The secret and token die with the record. */
+    deleteRegisteredClient(clientId, registrationAccessToken) {
+      const record = authorizeRegistration(clientId, registrationAccessToken);
+      if (record.error) {
+        return record;
+      }
+      registeredClients.delete(clientId);
+      return { deleted: true };
     },
 
     /** Extract + verify Bearer context from a request. */

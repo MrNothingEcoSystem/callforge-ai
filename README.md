@@ -31,6 +31,16 @@ The simulation authorization server serves `/.well-known/oauth-authorization-ser
 with `403`, leaving already-registered clients working. Set `CALLFORGE_PUBLIC_URL` behind a proxy
 so discovery advertises absolute endpoint URLs for the public origin rather than the request host.
 
+Registration returns an RFC 7592 `registration_access_token` and `registration_client_uri`. A client
+manages itself at `GET|PUT|DELETE /oauth/register/{client_id}` with
+`Authorization: Bearer <registration_access_token>`: `GET` reads the metadata back, `PUT` replaces it
+(full metadata body, `client_id` immutable, the same redirect and scope rules as registration), and
+`DELETE` removes it. Missing, wrong or unknown tokens answer `401 invalid_token` with a Bearer
+challenge, so client ids are not enumerable. Client secrets are verified against a stored SHA-256
+digest; the plaintext copy is retained only so `GET` and the registration response can return it
+(RFC 7592 §3.1). The registry, tokens and digests are still in memory, so all of this dies on
+restart — durable storage remains an open decision.
+
 ## Evidence
 
 See `BASELINE_AUDIT.md`, `SECURITY_GAP_ANALYSIS.md`, `MILESTONE_LEDGER.md`, and `milestone-ledger.json`.

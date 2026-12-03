@@ -239,6 +239,12 @@ class CallforgeHttpServer {
       await this.handleOAuthToken(req, res);
       return;
     }
+    // RFC 7592 client management (M09 §7B): authenticated by the per-client
+    // registration access token, so it sits beside the open registration POST.
+    if (path.startsWith('/oauth/register/')) {
+      await this.handleOAuthClientManagement(req, res, path.slice('/oauth/register/'.length));
+      return;
+    }
     if (path === '/oauth/register' && method !== 'POST') {
       res.writeHead(405, { 'Content-Type': 'application/json', Allow: 'POST' });
       res.end(JSON.stringify({ error: 'invalid_request', error_description: 'Use POST' }));
@@ -443,7 +449,10 @@ class CallforgeHttpServer {
       sendOAuthError(res, err);
       return;
     }
-    const result = this.oauth.registerClient(body, { remoteAddress: clientAddress(req) });
+    const result = this.oauth.registerClient(body, {
+      remoteAddress: clientAddress(req),
+      baseUrl: publicBaseUrl(req),
+    });
     if (result.error) {
       // F16: a rejected or capped registration must leave a trail.
       void this.auditRegisterFailure(req, result.error, result.error_description).catch(() => {});
@@ -463,6 +472,69 @@ class CallforgeHttpServer {
     });
     // RFC 7591 §3.2.1 requires no-store on the registration response.
     res.writeHead(201, {
+      'Content-Type': 'application/json',
+      'Cache-Control': 'no-store',
+      Pragma: 'no-cache',
+    });
+    res.end(JSON.stringify(result.client));
+  }
+
+  async handleOAuthClientManagement(req, res, rawClientId) {
+    const method = req.method;
+    if (!['GET', 'PUT', 'DELETE'].includes(method)) {
+      res.writeHead(405, { 'Content-Type': 'application/json', Allow: 'GET, PUT, DELETE' });
+      res.end(
+        JSON.stringify({ error: 'invalid_request', error_description: 'Use GET, PUT or DELETE' }),
+      );
+      return;
+    }
+    let clientId;
+    try {
+      clientId = decodeURIComponent(rawClientId);
+    } catch {
+      clientId = rawClientId;
+    }
+    const header = req.headers?.authorization || '';
+    const token = header.startsWith('Bearer ') ? header.slice(7) : '';
+
+    let result;
+    if (method === 'GET') {
+      result = this.oauth.readRegisteredClient(clientId, token);
+    } else if (method === 'DELETE') {
+      result = this.oauth.deleteRegisteredClient(clientId, token);
+    } else {
+      let body;
+      try {
+        body = await readJsonBody(req);
+      } catch (err) {
+        sendOAuthError(res, err);
+        return;
+      }
+      result = this.oauth.updateRegisteredClient(clientId, token, body);
+    }
+    if (result.error) {
+      // RFC 7592 §2.3: management failures are OAuth error responses.
+      if (result.status === 401) {
+        res.setHeader('WWW-Authenticate', 'Bearer error="invalid_token"');
+      }
+      sendOAuthError(res, result, 400);
+      return;
+    }
+    if (method !== 'GET') {
+      await this.auditLogger.log({
+        tenant_id: null,
+        event_type: 'oauth_client_management',
+        actor_type: 'system',
+        action: method === 'DELETE' ? 'delete' : 'update',
+        payload: { client_id: clientId },
+      });
+    }
+    if (result.deleted) {
+      res.writeHead(204, { 'Cache-Control': 'no-store', Pragma: 'no-cache' });
+      res.end();
+      return;
+    }
+    res.writeHead(200, {
       'Content-Type': 'application/json',
       'Cache-Control': 'no-store',
       Pragma: 'no-cache',
