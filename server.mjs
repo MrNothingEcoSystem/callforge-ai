@@ -26,28 +26,118 @@ import { createDispatcher } from './workflow/dispatcher.mjs';
 const PORT = process.env.PORT || 3000;
 const SIMULATION_MODE = process.env.SIMULATION_MODE !== 'false'; // Default true for v0.2
 
+// F6: bound the buffered body so one unauthenticated POST cannot exhaust memory.
+const MAX_JSON_BODY_BYTES = 64 * 1024;
+
 function readJsonBody(req) {
   return new Promise((resolve, reject) => {
-    let body = '';
+    // F6 follow-up: accumulate raw Buffer chunks and decode once. Decoding each
+    // chunk to a string silently splits multi-byte characters at chunk
+    // boundaries (U+FFFD corruption) and makes the cap measure re-encoded bytes
+    // rather than bytes received.
+    const chunks = [];
+    let length = 0;
+    let tooLarge = false;
     req.on('data', chunk => {
-      body += chunk;
+      if (tooLarge) {
+        return;
+      }
+      length += chunk.length;
+      if (length > MAX_JSON_BODY_BYTES) {
+        tooLarge = true;
+        omitChunks(chunks);
+        reject(
+          Object.assign(new Error('Request body too large'), {
+            status: 413,
+            oauthError: 'invalid_request',
+          }),
+        );
+        return;
+      }
+      chunks.push(chunk);
     });
     req.on('end', () => {
+      if (tooLarge) {
+        return;
+      }
       try {
-        resolve(JSON.parse(body || '{}'));
+        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'));
       } catch (e) {
-        reject(e);
+        // F9: malformed JSON is a client error, not a 500.
+        reject(
+          Object.assign(e instanceof Error ? e : new Error('Malformed JSON'), {
+            status: 400,
+            oauthError: 'invalid_request',
+          }),
+        );
       }
     });
     req.on('error', reject);
   });
 }
 
+/** Drop buffered chunks so an oversize body stops pinning memory while it drains. */
+function omitChunks(chunks) {
+  chunks.length = 0;
+}
+
+/**
+ * B3: behind Traefik every caller shares the proxy's socket address, so the
+ * limiter keys on exactly one trusted X-Forwarded-For hop when opted in.
+ * Trusting XFF unconditionally would let a direct caller mint a new key per request.
+ */
+function clientAddress(req) {
+  if (process.env.CALLFORGE_TRUST_PROXY === 'true') {
+    const forwarded = req.headers?.['x-forwarded-for'];
+    const hop = Array.isArray(forwarded) ? forwarded[0] : forwarded;
+    if (hop && typeof hop === 'string' && hop.trim()) {
+      return hop.split(',')[0].trim();
+    }
+  }
+  return req.socket?.remoteAddress;
+}
+
+/** RFC 6749 §5.2 wire shape: machine-readable code plus a description. */
+/**
+ * F14: RFC 8414 §2 wants absolute endpoint URLs in discovery. Prefer the
+ * published origin, else reconstruct from the request (honouring the proxy
+ * header) so a proxied deployment still advertises its own scheme.
+ */
+function publicBaseUrl(req) {
+  const configured = process.env.CALLFORGE_PUBLIC_URL;
+  if (configured) {
+    return configured.replace(/\/+$/, '');
+  }
+  const proto = String(req.headers['x-forwarded-proto'] || 'http')
+    .split(',')[0]
+    .trim();
+  return `${proto}://${req.headers.host || 'localhost'}`;
+}
+
+function sendOAuthError(res, err, fallbackStatus = 400) {
+  const status = err?.status || fallbackStatus;
+  const headers = {
+    'Content-Type': 'application/json',
+    'Cache-Control': 'no-store',
+    Pragma: 'no-cache',
+  };
+  if ((status === 429 || status === 503) && err?.retry_after) {
+    headers['Retry-After'] = String(err.retry_after);
+  }
+  res.writeHead(status, headers);
+  res.end(
+    JSON.stringify({
+      error: err?.oauthError || err?.error || 'invalid_request',
+      error_description: err?.error_description || err?.message,
+    }),
+  );
+}
+
 class CallforgeHttpServer {
-  constructor() {
+  constructor(options = {}) {
     this.server = null;
     this.auditLogger = null;
-    this.oauth = createOAuthServer();
+    this.oauth = createOAuthServer(options.oauthOptions);
     this.recoveryDone = false;
     this.dispatcher = null;
   }
@@ -107,6 +197,8 @@ class CallforgeHttpServer {
   }
 
   async routeRequest(req, res, path, method, query) {
+    // F14: absolute URLs in discovery need the deployment's own origin.
+    const base = publicBaseUrl(req);
     // Health check
     if (path === '/health' && method === 'GET') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -147,6 +239,17 @@ class CallforgeHttpServer {
       await this.handleOAuthToken(req, res);
       return;
     }
+    // RFC 7592 client management (M09 §7B): authenticated by the per-client
+    // registration access token, so it sits beside the open registration POST.
+    if (path.startsWith('/oauth/register/')) {
+      await this.handleOAuthClientManagement(req, res, path.slice('/oauth/register/'.length));
+      return;
+    }
+    if (path === '/oauth/register' && method !== 'POST') {
+      res.writeHead(405, { 'Content-Type': 'application/json', Allow: 'POST' });
+      res.end(JSON.stringify({ error: 'invalid_request', error_description: 'Use POST' }));
+      return;
+    }
     // RFC 7591 dynamic client registration (M09 §7B): unauthenticated, like
     // the rest of the simulation authorization server.
     if (path === '/oauth/register' && method === 'POST') {
@@ -159,9 +262,9 @@ class CallforgeHttpServer {
         JSON.stringify({
           issuer: ISSUER,
           audience: AUDIENCE,
-          authorization_endpoint: '/oauth/authorize',
-          token_endpoint: '/oauth/token',
-          registration_endpoint: '/oauth/register',
+          authorization_endpoint: new URL('/oauth/authorize', base).href,
+          token_endpoint: new URL('/oauth/token', base).href,
+          registration_endpoint: new URL('/oauth/register', base).href,
           scopes_supported: [...ALL_SCOPES],
           code_challenge_methods_supported: ['S256'],
           grant_types_supported: ['authorization_code'],
@@ -311,7 +414,13 @@ class CallforgeHttpServer {
   }
 
   async handleOAuthAuthorize(req, res) {
-    const body = await readJsonBody(req);
+    let body;
+    try {
+      body = await readJsonBody(req);
+    } catch (err) {
+      sendOAuthError(res, err);
+      return;
+    }
     const result = this.oauth.authorize(body);
     if (result.error) {
       res.writeHead(400, { 'Content-Type': 'application/json' });
@@ -330,11 +439,24 @@ class CallforgeHttpServer {
   }
 
   async handleOAuthRegister(req, res) {
-    const body = await readJsonBody(req);
-    const result = this.oauth.registerClient(body);
+    let body;
+    try {
+      body = await readJsonBody(req);
+    } catch (err) {
+      void this.auditRegisterFailure(req, err.oauthError || 'invalid_request', err.message).catch(
+        () => {},
+      );
+      sendOAuthError(res, err);
+      return;
+    }
+    const result = this.oauth.registerClient(body, {
+      remoteAddress: clientAddress(req),
+      baseUrl: publicBaseUrl(req),
+    });
     if (result.error) {
-      res.writeHead(result.status || 400, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: result.error, error_description: result.error_description }));
+      // F16: a rejected or capped registration must leave a trail.
+      void this.auditRegisterFailure(req, result.error, result.error_description).catch(() => {});
+      sendOAuthError(res, result);
       return;
     }
     await this.auditLogger.log({
@@ -357,12 +479,94 @@ class CallforgeHttpServer {
     res.end(JSON.stringify(result.client));
   }
 
+  async handleOAuthClientManagement(req, res, rawClientId) {
+    const method = req.method;
+    if (!['GET', 'PUT', 'DELETE'].includes(method)) {
+      res.writeHead(405, { 'Content-Type': 'application/json', Allow: 'GET, PUT, DELETE' });
+      res.end(
+        JSON.stringify({ error: 'invalid_request', error_description: 'Use GET, PUT or DELETE' }),
+      );
+      return;
+    }
+    let clientId;
+    try {
+      clientId = decodeURIComponent(rawClientId);
+    } catch {
+      clientId = rawClientId;
+    }
+    const header = req.headers?.authorization || '';
+    const token = header.startsWith('Bearer ') ? header.slice(7) : '';
+
+    let result;
+    if (method === 'GET') {
+      result = this.oauth.readRegisteredClient(clientId, token);
+    } else if (method === 'DELETE') {
+      result = this.oauth.deleteRegisteredClient(clientId, token);
+    } else {
+      let body;
+      try {
+        body = await readJsonBody(req);
+      } catch (err) {
+        sendOAuthError(res, err);
+        return;
+      }
+      result = this.oauth.updateRegisteredClient(clientId, token, body);
+    }
+    if (result.error) {
+      // RFC 7592 §2.3: management failures are OAuth error responses.
+      if (result.status === 401) {
+        res.setHeader('WWW-Authenticate', 'Bearer error="invalid_token"');
+      }
+      sendOAuthError(res, result, 400);
+      return;
+    }
+    if (method !== 'GET') {
+      await this.auditLogger.log({
+        tenant_id: null,
+        event_type: 'oauth_client_management',
+        actor_type: 'system',
+        action: method === 'DELETE' ? 'delete' : 'update',
+        payload: { client_id: clientId },
+      });
+    }
+    if (result.deleted) {
+      res.writeHead(204, { 'Cache-Control': 'no-store', Pragma: 'no-cache' });
+      res.end();
+      return;
+    }
+    res.writeHead(200, {
+      'Content-Type': 'application/json',
+      'Cache-Control': 'no-store',
+      Pragma: 'no-cache',
+    });
+    res.end(JSON.stringify(result.client));
+  }
+
+  async auditRegisterFailure(req, error, errorDescription) {
+    await this.auditLogger.log({
+      tenant_id: null,
+      event_type: 'oauth_register_rejected',
+      actor_type: 'system',
+      action: 'register',
+      payload: {
+        error,
+        error_description: errorDescription,
+        remote_address: clientAddress(req),
+      },
+    });
+  }
+
   async handleOAuthToken(req, res) {
-    const body = await readJsonBody(req);
+    let body;
+    try {
+      body = await readJsonBody(req);
+    } catch (err) {
+      sendOAuthError(res, err);
+      return;
+    }
     const result = this.oauth.exchange(body);
     if (result.error) {
-      res.writeHead(400, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: result.error }));
+      sendOAuthError(res, result);
       return;
     }
     // RFC 6749 §5.1: token responses must not be cached.
@@ -380,9 +584,15 @@ class CallforgeHttpServer {
       return;
     }
     const tenant_id = context.tenantId;
-    let body = '';
-    for await (const chunk of req) {
-      body += chunk;
+    // N1: unbounded string accumulation carried the per-chunk decode bug
+    // (U+FFFD on split multi-byte characters) and had no body cap. Share the
+    // hardened reader so both limits hold here too.
+    let body;
+    try {
+      body = await readJsonBody(req);
+    } catch (err) {
+      sendOAuthError(res, err);
+      return;
     }
 
     const {
@@ -394,7 +604,7 @@ class CallforgeHttpServer {
       language,
       voice_config,
       business_context,
-    } = JSON.parse(body || '{}');
+    } = body && typeof body === 'object' ? body : {};
 
     if (this.rejectTenantMismatch(res, claimed_tenant_id, context)) {
       return;
@@ -471,12 +681,15 @@ class CallforgeHttpServer {
     if (!context) {
       return;
     }
-    let body = '';
-    for await (const chunk of req) {
-      body += chunk;
+    let body;
+    try {
+      body = await readJsonBody(req);
+    } catch (err) {
+      sendOAuthError(res, err);
+      return;
     }
 
-    const { language, scenario } = JSON.parse(body || '{}');
+    const { language, scenario } = body && typeof body === 'object' ? body : {};
 
     if (!language || !scenario) {
       res.writeHead(400, { 'Content-Type': 'application/json' });

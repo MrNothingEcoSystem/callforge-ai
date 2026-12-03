@@ -185,7 +185,8 @@ describe('M02 OAuth/PKCE and tenant isolation', () => {
       code_challenge_method: 'S256',
     });
     const bad = server.oauth.exchange({ code: auth.code, code_verifier: generateCodeVerifier() });
-    expect(bad.error).toMatch(/PKCE/);
+    expect(bad.error).toBe('invalid_grant');
+    expect(bad.error_description).toMatch(/PKCE/);
   });
 
   it('rejects authorization code reuse (single-use)', async () => {
@@ -200,7 +201,8 @@ describe('M02 OAuth/PKCE and tenant isolation', () => {
     const first = server.oauth.exchange({ code: auth.code, code_verifier: verifier });
     expect(first.access_token).toBeTruthy();
     const second = server.oauth.exchange({ code: auth.code, code_verifier: verifier });
-    expect(second.error).toMatch(/already used/);
+    expect(second.error).toBe('invalid_grant');
+    expect(second.error_description).toMatch(/already used/);
   });
 
   it('rejects non-S256 PKCE methods', async () => {
@@ -237,9 +239,11 @@ describe('M02 OAuth/PKCE and tenant isolation', () => {
       code_challenge_method: 'S256',
     });
     const bad = server.oauth.exchange({ code: auth.code, code_verifier: 'wrong-verifier' });
-    expect(bad.error).toMatch(/PKCE/);
+    expect(bad.error).toBe('invalid_grant');
+    expect(bad.error_description).toMatch(/PKCE/);
     const retry = server.oauth.exchange({ code: auth.code, code_verifier: verifier });
-    expect(retry.error).toMatch(/already used/);
+    expect(retry.error).toBe('invalid_grant');
+    expect(retry.error_description).toMatch(/already used/);
   });
 
   it('rejects conversation requests without authentication (F4)', async () => {

@@ -196,3 +196,152 @@ Next, in priority order:
    on durability, since the registry is in-memory.
 4. Owner: M02 IdP pick for SEC-001 step 2 (also settles whether this AS survives at all in prod).
 5. Owner: archival policy (#222 F1); TECH-004 direction.
+
+## Cycle 252 — DCR hardening (draft PR #225), review B1-B4 remediated
+
+`fix/m09-dcr-hardening` (draft PR #225, stacked on #224) closes F5, F6, F7, F9, F12, F16, F17, F19
+and F20 from the #224 review: 24 h registration TTL + lazy eviction with an `everRegistered` latch so
+the F4 sim exemption cannot come back, per-source 100/60 s sliding window (429 + `Retry-After`,
+opt-in `X-Forwarded-For` keying via `CALLFORGE_TRUST_PROXY`), 64 KB body cap, 2048-char redirect cap,
+RFC 6749 §5.2 error codes with `no-store`, 400 on malformed JSON, empty grant/response-type arrays
+rejected, dedupe before the 1-5 bound, 405 on the wrong method, rejected registrations audited.
+Independent read-only review: CHANGES-REQUESTED at `d9d5a18` on four blockers (B1 sim re-exemption via
+eviction, B2 authorize 500/hang, B3 proxy-blind limiter key, B4 unbounded window map), all fixed at
+`96f00f6`; second pass ACCEPT, both residuals closed. Suite 178/178 x3, lint/tsc/format/audit clean.
+Record: `management/M09_DCR_HARDENING_REVIEW.md`. Codex CLI remains unusable (expired token).
+
+Next, in priority order:
+
+1. Owner merge decision unchanged: #217, #219, #220, #221, #222, #223, #224, then #225.
+2. Body buffering: accumulate `Buffer`s and decode once (multi-byte split can inflate the cap and
+   corrupt non-ASCII `client_name`). Then F8/F10/F11/F13/F14/F15 and a 503 capacity test.
+3. RFC 7592 management + CIMD + registry durability — all three need the durability decision first.
+4. Owner: M02 IdP pick for SEC-001 step 2 (settles whether this AS survives at all in prod).
+5. Owner: archival policy (#222 F1); TECH-004 direction; restore a working Codex login.
+
+## Cycle 253 — DCR body cap byte-exactness + 503 back-off (`133f64a`)
+
+`fix/m09-dcr-hardening` tip `46c0d9c` (PR #225, still draft, still stacked on #224) closes the
+`readJsonBody` carry-over: chunks are buffered raw and decoded once, so a multi-byte character split
+across TCP chunks no longer becomes U+FFFD, and the 64 KB cap now counts bytes received instead of
+re-encoded string length. Buffered chunks are dropped once the body is known to be oversize. The
+capacity 503 now carries `Retry-After: 60` (and `sendOAuthError` emits the header for 503 as well as 429) instead of inviting an immediate retry into a full registry; the cap is injectable so the 503
+path has a test. Three regression tests, all failing on the parent commit; suite 181/181 x3, gates
+clean, CI `verify` PASS run 46726176108; independent read-only review ACCEPT at the exact SHA with
+N1-N4 non-blocking (`management/M09_DCR_BODY_CAP_REVIEW.md`).
+
+Next, in priority order:
+
+1. Owner merge decision unchanged: #217, #219, #220, #221, #222, #223, #224, then #225.
+2. N1: the two `/api/simulate*` handlers still accumulate unbounded strings with the same per-chunk
+   decode bug — route them through `readJsonBody`. Take it with F8/F10/F11/F13/F14/F15, then F18.
+3. RFC 7592 management + CIMD + registry durability — all three still need the durability decision.
+4. Owner: M02 IdP pick for SEC-001 step 2 (settles whether this AS survives at all in prod).
+5. Owner: archival policy (#222 F1); TECH-004 direction; restore a working Codex login.
+
+## Cycle 254 — N1 simulate body reader (`fd7f185`, N1-test `69b44ab`)
+
+`fix/m09-dcr-hardening` `d3d914a` (PR #225, still draft, still stacked on #224) closes N1 from
+`management/M09_DCR_BODY_CAP_REVIEW.md`: `handleSimulateCall`/`handleSimulateConversation` accumulated the
+body as a string with no cap at all, so a multi-byte character split across TCP chunks still corrupted and
+nothing bounded an authenticated simulate POST. Both now go through `readJsonBody` (64 KB → 413 with
+`no-store`, raw chunk buffering, 400 on malformed JSON instead of the unhandled rejection that hung the
+request, 400 instead of a `TypeError` 500 on a JSON `null` body); `guard()` still precedes the read. Six
+tests, four failing on the parent; suite 187/187 x3, lint/tsc/format/audit clean. Independent read-only
+review ACCEPT at `fd7f185` with N1-N4 non-blocking; N1 remediated at `69b44ab`
+(`management/M09_SIMULATE_BODY_N1_REVIEW.md`).
+
+Next, in priority order:
+
+1. Owner merge decision unchanged: #217, #219, #220, #221, #222, #223, #224, then #225.
+2. N2: pin guard-before-read ordering (unauthenticated request with a garbage body must answer 401 and not
+   buffer). Then F8/F10/F11/F13/F14/F15/F18.
+3. RFC 7592 management + CIMD + registry durability — all three need the durability decision.
+4. Owner: M02 IdP pick for SEC-001 step 2 (settles whether this AS survives at all in prod).
+5. Owner: archival policy (#222 F1); TECH-004 direction; restore a working Codex login.
+
+## Cycle 255 — N2 guard-before-read pin (`4cfe74f`, N1-tune `4d3f09b`)
+
+`fix/m09-dcr-hardening` `4d3f09b` (PR #225, draft, still stacked on #224) closes N2 from
+`management/M09_SIMULATE_BODY_N1_REVIEW.md` with a test-only file, `tests/n2-guard-before-read.test.mjs`:
+an unauthenticated request whose body never completes must answer 401 without waiting for the bytes, an
+unauthenticated body over the 64 KB cap must answer 401 rather than 413, and an under-scoped caller must
+answer 403 pre-read. A control test proves the harness sees the opposite: an authorized caller receives
+nothing until its declared body lands. Hoisting `readJsonBody` above `guard()` in either handler fails
+three of the four. Suite 191/191, lint/tsc/prettier/audit clean. Independent read-only review ACCEPT at
+`4cfe74f` with five non-blocking findings; N1 (300 ms settle bound) tuned at `4d3f09b`
+(`management/M09_SIMULATE_GUARD_ORDER_N2_REVIEW.md`). No production code changed.
+
+Next, in priority order:
+
+1. Owner merge decision unchanged: #217, #219, #220, #221, #222, #223, #224, then #225.
+2. F8/F10/F11 (private-use scheme, URI normalisation, registered-scope default) are the next three
+   code findings; F13/F14/F15/F18 after them.
+3. RFC 7592 management + CIMD + registry durability — all three need the durability decision.
+4. Owner: M02 IdP pick for SEC-001 step 2 (settles whether this AS survives at all in prod).
+5. Owner: archival policy (#222 F1); TECH-004 direction; restore a working Codex login.
+
+## Cycle 256 — F8/F10/F11 landed (`47dd34b`), reviewed, N1/N3 fixed (`36fc1a1`)
+
+`fix/m09-dcr-hardening` (PR #225, draft, stacked on #224) now carries RFC 8252 §7.1 private-use
+scheme redirects (reverse-DNS scheme required, authority component rejected), canonical redirect
+storage so host case and default-port drift cannot break matching, rejection of a trailing empty
+fragment with dedupe after canonicalisation, a private-use path that must be absolute, and F11's
+registered-scope default with space-separated scope strings honoured. F8/F10/F11 tests fail 6/8 on
+the parent. Cycle-run read-only review at `47dd34b`: ACCEPT, five non-blocking; N1 (empty scope
+reported as a role error) and N3 (rootless `scheme:path` accepted because WHATWG URL parses it as a
+host) fixed at `36fc1a1`. Suite 201/201 x3, lint/tsc/prettier/audit clean, CI `verify` PASS run 46892001223. Record: `management/M09_F8F10F11_REVIEW.md`.
+
+Next, in priority order:
+
+1. Owner merge decision unchanged: #217, #219, #220, #221, #222, #223, #224, then #225.
+2. F13/F14/F15/F18 — the remaining DCR review findings; N2 (client registered without scope is
+   uncapped) and N4 (userinfo retained in the stored URI) come with them.
+3. RFC 7592 management + CIMD + registry durability — all three need the owner durability decision.
+4. Owner: M02 IdP pick for SEC-001 step 2 (settles whether this AS survives at all in prod).
+5. Owner: archival policy (#222 F1); TECH-004 direction; restore a working Codex login.
+6. Toolchain note: `node24/` had been pruned from the scratch dir; re-provisioned (v24.23.0) this
+   cycle. Re-check it before the gates every cycle.
+
+## Cycle 257 — F13/F14/F15/N2/N4 landed (`94ba21f`), reviewed, docs `6f32368`
+
+`fix/m09-dcr-hardening` (PR #225, draft, stacked on #224) closes the token-endpoint `redirect_uri`
+binding (RFC 6749 §4.1.3 — the code carries the URI and exchange requires a match, without burning
+the code), absolute discovery URLs (RFC 8414 §2, `CALLFORGE_PUBLIC_URL` or request origin), the
+`CALLFORGE_DCR=off` switch with README coverage, userinfo stripping in stored URIs, and N2 recorded
+as a decision with a pinning test. Four new tests fail on `36fc1a1`; suite 205/205 x3, lint/tsc/
+prettier/audit clean, CI `verify` PASS run 47225076851 at `6f32368`. Live probes at the tip confirmed
+every behaviour plus the unchanged sim path. Independent read-only review ACCEPT with two
+non-blocking findings (token check ordering, `x-forwarded-proto` trust) in
+`management/M09_F13_F14_F15_N2_N4_REVIEW.md`.
+
+Next, in the priority order that now applies:
+
+1. F18 — RFC 7592 management endpoint + secret hashing. Last open #224 finding; own cycle.
+2. Owner merge decision unchanged: #217, #219, #220, #221, #222, #223, #224, then #225.
+3. RFC 7592/CIMD/registry durability still want the owner durability decision.
+4. Owner: M02 IdP pick for SEC-001 step 2 (settles whether this AS survives at all in prod).
+5. Owner: archival policy (#222 F1); TECH-004 direction; restore a working Codex login.
+
+## Cycle 258 — F18 RFC 7592 management + secret hashing (`60642ca`); DCR findings closed
+
+`fix/m09-dcr-hardening` (PR #225, draft, stacked on #224) now carries the last open #224 finding:
+`GET|PUT|DELETE /oauth/register/{client_id}` authenticated by an RFC 7592 `registration_access_token`
+issued at registration, with client ids non-enumerable (401 `invalid_token` + Bearer challenge for
+missing, wrong and unknown tokens, and a client secret is not accepted as a registration token),
+immutable `client_id`, the shared redirect/scope rules so an update cannot widen them, and DELETE 204.
+Secrets and tokens are verified against SHA-256 digests; plaintext survives only for the registration
+response and the §3.1 read. Review found two blockers — an auth-method switch that lost the secret and
+500'd the token endpoint (B1) and a code that outlived its deleted client (B2) — both fixed at
+`60642ca`. Suite 215/215 x3, lint/tsc/prettier/audit clean, CI `verify` PASS run 47231047602; review
+ACCEPT with R1-R4 non-blocking (`management/M09_F18_MGMT_REVIEW.md`).
+
+`#224` F5-F20 are now all closed. Next, in priority order:
+
+1. Owner merge decision unchanged: #217, #219, #220, #221, #222, #223, #224, then #225.
+2. Owner: DCR registry durability — the register/management model is now feature-complete but the
+   registry, tokens and digests are still in memory, so everything dies on restart (and RFC 7592 §3
+   secret rotation/TTL extension, R3, waits on it). CIMD likewise depends on a durable client store.
+3. R1 management rate limiting is independent of durability and can be taken alone.
+4. Owner: M02 IdP pick for SEC-001 step 2 (settles whether this AS survives at all in prod).
+5. Owner: archival policy (#222 F1); TECH-004 direction; restore a working Codex login.

@@ -18,7 +18,25 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 export const ISSUER = 'callforge';
 export const AUDIENCE = 'callforge-api';
 const CODE_TTL_MS = 10 * 60 * 1000;
+
+/** F15: registration is on by default; `CALLFORGE_DCR=off` turns it off. */
+function dcrEnabled() {
+  return process.env.CALLFORGE_DCR !== 'off';
+}
 const TOKEN_TTL_SECONDS = 15 * 60;
+/** F18: only digests of secrets/tokens are kept for verification. */
+const REGISTRATION_ACCESS_TOKEN_PREFIX = 'cf_reg_';
+
+function digest(value) {
+  return createHash('sha256').update(String(value)).digest('hex');
+}
+
+/** Constant-time digest comparison that never throws on length drift. */
+function digestEquals(presented, expectedHex) {
+  const a = Buffer.from(digest(presented), 'hex');
+  const b = Buffer.from(expectedHex, 'hex');
+  return a.length === b.length && timingSafeEqual(a, b);
+}
 
 export const ROLES = {
   tenant_admin: ['simulate', 'read', 'audit', 'admin'],
@@ -182,60 +200,98 @@ export function validateAccessToken(token, nowSeconds = Math.floor(Date.now() / 
 }
 
 const MAX_REGISTERED_CLIENTS = 500;
+const REGISTRATION_TTL_MS = 24 * 60 * 60 * 1000; // F5: stale registrations must not pin capacity
+const MAX_REDIRECT_URI_LENGTH = 2048;
+const REGISTER_RATE_WINDOW_MS = 60 * 1000;
+const REGISTER_RATE_MAX = 100;
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+// RFC 8252 §7.1: reverse-DNS scheme, e.g. com.example.app — a dot is required.
+const PRIVATE_USE_SCHEME = /^[a-z][a-z0-9+.-]*\.[a-z0-9.-]+$/;
 
 /**
  * RFC 7591 §2 redirect URI rules: absolute, no fragment, https unless the host
- * is a loopback address (RFC 8252 §7.3 native-app redirect).
+ * is a loopback address (RFC 8252 §7.3 native-app redirect), plus RFC 8252 §7.1
+ * private-use scheme redirects for native apps (`com.example.app:/cb`).
+ *
+ * Returns the canonical form to store, or null when the URI is unusable. A raw
+ * trailing `#` is rejected: it parses to an empty hash, so keeping it would only
+ * store a spelling that can never be matched again.
  */
-function validRedirectUri(raw) {
-  if (typeof raw !== 'string' || raw === '') {
-    return false;
+function normalizeRedirectUri(raw) {
+  if (typeof raw !== 'string') {
+    return null;
+  }
+  const trimmed = raw.trim();
+  if (trimmed === '' || trimmed.length > MAX_REDIRECT_URI_LENGTH || trimmed.endsWith('#')) {
+    return null;
   }
   let url;
   try {
-    url = new URL(raw);
+    url = new URL(trimmed);
   } catch {
-    return false;
+    return null;
   }
   if (url.hash) {
-    return false;
+    return null;
   }
-  if (url.protocol === 'https:') {
-    return true;
+  if (url.protocol === 'https:' || url.protocol === 'http:') {
+    if (!url.hostname) {
+      return null;
+    }
+    if (url.protocol === 'http:' && !LOOPBACK_HOSTS.has(url.hostname)) {
+      return null;
+    }
+    // Host case and default ports are already collapsed by the parser.
+    // N4: drop userinfo so credentials are not echoed back to the client.
+    url.username = '';
+    url.password = '';
+    return url.href;
   }
-  return url.protocol === 'http:' && LOOPBACK_HOSTS.has(url.hostname);
+  // RFC 8252 §7.1: a private-use scheme is reverse-DNS named, carries its
+  // discriminating path directly and has no authority component.
+  // RFC 8252 §7.1 ABNF: privateuse-uri = scheme ":" path-absolute — the path
+  // must be absolute, so `com.example.app:cb` (no slash) is not conforming.
+  const scheme = url.protocol.slice(0, -1);
+  if (!PRIVATE_USE_SCHEME.test(scheme) || url.hostname || !url.pathname.startsWith('/')) {
+    return null;
+  }
+  return url.href;
 }
 
 /**
  * RFC 8252 §7.3: authorization servers MUST allow any port on a loopback
  * redirect at request time, so loopback URIs compare on scheme/host/path only.
- * Everything else compares exactly, in URL-normalized form (host case and
- * default ports already collapsed by the parser).
+ * Everything else (including private-use schemes) compares exactly on the
+ * normalized form stored at registration.
  */
 function sameRedirectUri(registered, presented) {
+  const b = normalizeRedirectUri(presented);
+  if (b === null) {
+    return false;
+  }
   let a;
-  let b;
+  let parsedB;
   try {
     a = new URL(registered);
-    b = new URL(presented);
+    parsedB = new URL(b);
   } catch {
     return false;
   }
-  a.hash = '';
-  b.hash = '';
-  if (
-    a.protocol !== b.protocol ||
-    a.hostname !== b.hostname ||
-    a.pathname !== b.pathname ||
-    a.search !== b.search
-  ) {
+  if (a.protocol !== parsedB.protocol) {
     return false;
   }
   if (a.protocol === 'http:' && LOOPBACK_HOSTS.has(a.hostname)) {
-    return true;
+    return a.hostname === parsedB.hostname && a.pathname === parsedB.pathname;
   }
-  return a.port === b.port;
+  if (a.protocol !== 'https:') {
+    return a.pathname === parsedB.pathname && a.search === parsedB.search;
+  }
+  return (
+    a.hostname === parsedB.hostname &&
+    a.pathname === parsedB.pathname &&
+    a.search === parsedB.search &&
+    a.port === parsedB.port
+  );
 }
 
 function normalizeScopeInput(scope) {
@@ -258,9 +314,167 @@ export function hasScopes(context, required) {
   return required.every(s => granted.has(s));
 }
 
-export function createOAuthServer() {
+/**
+ * RFC 7591 §2 client metadata validation, shared by registration and the
+ * RFC 7592 update path so the two cannot drift.
+ */
+function validateClientMetadata(input) {
+  const normalizedUris = Array.isArray(input.redirect_uris)
+    ? input.redirect_uris.map(normalizeRedirectUri)
+    : null;
+  if (!normalizedUris || normalizedUris.some(uri => uri === null)) {
+    return {
+      error: 'invalid_redirect_uri',
+      error_description:
+        'redirect_uris must contain 1-5 absolute URIs: https (http only on loopback), a reverse-DNS private-use scheme, no fragment, at most 2048 characters each',
+    };
+  }
+  // Store the canonical form so host case, default ports and a private-use
+  // scheme's exact spelling cannot drift between registration and authorize.
+  // Dedupe before the 1-5 bound so repeats of one URI do not spend the budget.
+  const redirectUris = [...new Set(normalizedUris)];
+  if (redirectUris.length === 0 || redirectUris.length > 5) {
+    return {
+      error: 'invalid_redirect_uri',
+      error_description: 'redirect_uris must contain 1-5 distinct URIs',
+    };
+  }
+  const grantTypes = input.grant_types ?? ['authorization_code'];
+  if (
+    !Array.isArray(grantTypes) ||
+    grantTypes.length === 0 ||
+    grantTypes.some(g => g !== 'authorization_code')
+  ) {
+    return {
+      error: 'invalid_client_metadata',
+      error_description: 'Only the authorization_code grant is supported',
+    };
+  }
+  const responseTypes = input.response_types ?? ['code'];
+  if (
+    !Array.isArray(responseTypes) ||
+    responseTypes.length === 0 ||
+    responseTypes.some(r => r !== 'code')
+  ) {
+    return {
+      error: 'invalid_client_metadata',
+      error_description: 'Only the code response type is supported',
+    };
+  }
+  const authMethod = input.token_endpoint_auth_method ?? 'none';
+  if (!['none', 'client_secret_post'].includes(authMethod)) {
+    return {
+      error: 'invalid_client_metadata',
+      error_description: 'token_endpoint_auth_method must be none or client_secret_post',
+    };
+  }
+  const { scopes, error: scopeError } = normalizeScopeInput(input.scope);
+  if (scopeError) {
+    return { error: 'invalid_client_metadata', error_description: scopeError };
+  }
+  if (input.client_name !== undefined && typeof input.client_name !== 'string') {
+    return {
+      error: 'invalid_client_metadata',
+      error_description: 'client_name must be a string',
+    };
+  }
+  return { redirectUris, grantTypes, responseTypes, authMethod, scopes };
+}
+
+/** RFC 7591 §3.2.1-shaped view of a record (epoch seconds, space-joined scope). */
+function clientMetadata(record) {
+  return {
+    client_id: record.client_id,
+    client_id_issued_at: record.client_id_issued_at,
+    expires_at: Math.floor(record.expires_at / 1000),
+    client_name: record.client_name,
+    redirect_uris: [...record.redirect_uris],
+    grant_types: [...record.grant_types],
+    response_types: [...record.response_types],
+    token_endpoint_auth_method: record.token_endpoint_auth_method,
+    scope: record.scope ? record.scope.join(' ') : undefined,
+    client_secret: record.client_secret,
+    client_secret_expires_at: record.client_secret_expires_at,
+  };
+}
+
+/** Registration access tokens are a different prefix from client secrets. */
+export const REGISTRATION_ACCESS_TOKEN = REGISTRATION_ACCESS_TOKEN_PREFIX;
+
+export function createOAuthServer(options = {}) {
   const pendingCodes = new Map();
   const registeredClients = new Map();
+  const registerRateWindowMs = options.registerRateWindowMs ?? REGISTER_RATE_WINDOW_MS;
+  const registerRateMax = options.registerRateMax ?? REGISTER_RATE_MAX;
+  const registrationTtlMs = options.registrationTtlMs ?? REGISTRATION_TTL_MS;
+  // Exposed as an option so the 503 capacity path is testable without 500 registrations.
+  const maxRegisteredClients = options.maxRegisteredClients ?? MAX_REGISTERED_CLIENTS;
+  // F5: per-source sliding window so an unauthenticated caller cannot churn the registry.
+  const registerWindows = new Map();
+  // B1: never derive the sim exemption from live map size — eviction would re-open F4.
+  let everRegistered = false;
+
+  function evictExpiredClients() {
+    const now = Date.now();
+    for (const [id, record] of registeredClients) {
+      if (record.expires_at && record.expires_at <= now) {
+        registeredClients.delete(id);
+      }
+    }
+    // B4: drop windows whose hits have all aged out, so the map cannot grow per source.
+    for (const [key, hits] of registerWindows) {
+      if (hits.every(t => now - t >= registerRateWindowMs)) {
+        registerWindows.delete(key);
+      }
+    }
+  }
+
+  /** Expired registrations behave like unknown clients. */
+  function getClient(clientId) {
+    const record = registeredClients.get(clientId);
+    if (record?.expires_at && record.expires_at <= Date.now()) {
+      registeredClients.delete(clientId);
+      return undefined;
+    }
+    return record;
+  }
+
+  function takeRateToken(key) {
+    const now = Date.now();
+    const hits = (registerWindows.get(key) || []).filter(t => now - t < registerRateWindowMs);
+    if (hits.length >= registerRateMax) {
+      // Non-blocking 5: never return Retry-After: 0 on a boundary hit.
+      registerWindows.set(key, hits);
+      const waitMs = registerRateWindowMs - (now - hits[0]);
+      return { allowed: false, retryAfterSeconds: Math.max(1, Math.ceil(waitMs / 1000)) };
+    }
+    hits.push(now);
+    registerWindows.set(key, hits);
+    return { allowed: true };
+  }
+
+  /** Resolve + authenticate a management request. */
+  function authorizeRegistration(clientId, registrationAccessToken) {
+    const record = getClient(clientId);
+    if (!record || !record.registration_access_token_hash) {
+      return { status: 401, error: 'invalid_token', error_description: 'Unknown client' };
+    }
+    if (!registrationAccessToken) {
+      return {
+        status: 401,
+        error: 'invalid_token',
+        error_description: 'Registration access token required',
+      };
+    }
+    if (!digestEquals(registrationAccessToken, record.registration_access_token_hash)) {
+      return {
+        status: 401,
+        error: 'invalid_token',
+        error_description: 'Invalid registration access token',
+      };
+    }
+    return record;
+  }
 
   return {
     /**
@@ -268,66 +482,49 @@ export function createOAuthServer() {
      * this is the dev stand-in for the real IdP, so registrations do not
      * survive a restart.
      */
-    registerClient(input) {
+    registerClient(input, { remoteAddress = 'unknown', baseUrl = '' } = {}) {
+      if (!dcrEnabled()) {
+        return {
+          status: 403,
+          error: 'invalid_request',
+          error_description: 'Dynamic client registration is disabled (CALLFORGE_DCR=off)',
+        };
+      }
       if (!input || typeof input !== 'object') {
         input = {};
       }
-      if (registeredClients.size >= MAX_REGISTERED_CLIENTS) {
+      const rate = takeRateToken(remoteAddress);
+      if (!rate.allowed) {
+        return {
+          status: 429,
+          retry_after: rate.retryAfterSeconds,
+          error: 'temporarily_unavailable',
+          error_description: 'Too many client registration requests; retry later',
+        };
+      }
+      const metadata = validateClientMetadata(input);
+      if (metadata.error) {
+        return { error: metadata.error, error_description: metadata.error_description };
+      }
+      const { redirectUris, grantTypes, responseTypes, authMethod, scopes } = metadata;
+
+      // Capacity is checked after validation so a bad request gets its 400 even on a full registry.
+      evictExpiredClients();
+      if (registeredClients.size >= maxRegisteredClients) {
         return {
           status: 503,
-          error: 'invalid_client_metadata',
+          // RFC 6749 §5.2: a temporarily_unavailable caller should back off
+          // rather than retry immediately into the same full registry.
+          retry_after: 60,
+          error: 'temporarily_unavailable',
           error_description: 'Client registration capacity reached',
-        };
-      }
-      const redirectUris = input.redirect_uris;
-      if (!Array.isArray(redirectUris) || redirectUris.length === 0 || redirectUris.length > 5) {
-        return {
-          error: 'invalid_redirect_uri',
-          error_description: 'redirect_uris must contain 1-5 absolute URIs',
-        };
-      }
-      if (!redirectUris.every(validRedirectUri)) {
-        return {
-          error: 'invalid_redirect_uri',
-          error_description:
-            'Each redirect_uri must be absolute https (http only on loopback) and carry no fragment',
-        };
-      }
-      const grantTypes = input.grant_types ?? ['authorization_code'];
-      if (!Array.isArray(grantTypes) || grantTypes.some(g => g !== 'authorization_code')) {
-        return {
-          error: 'invalid_client_metadata',
-          error_description: 'Only the authorization_code grant is supported',
-        };
-      }
-      const responseTypes = input.response_types ?? ['code'];
-      if (!Array.isArray(responseTypes) || responseTypes.some(r => r !== 'code')) {
-        return {
-          error: 'invalid_client_metadata',
-          error_description: 'Only the code response type is supported',
-        };
-      }
-      const authMethod = input.token_endpoint_auth_method ?? 'none';
-      if (!['none', 'client_secret_post'].includes(authMethod)) {
-        return {
-          error: 'invalid_client_metadata',
-          error_description: 'token_endpoint_auth_method must be none or client_secret_post',
-        };
-      }
-      const { scopes, error: scopeError } = normalizeScopeInput(input.scope);
-      if (scopeError) {
-        return { error: 'invalid_client_metadata', error_description: scopeError };
-      }
-      if (input.client_name !== undefined && typeof input.client_name !== 'string') {
-        return {
-          error: 'invalid_client_metadata',
-          error_description: 'client_name must be a string',
         };
       }
 
       const record = {
         client_id: `cf_client_${b64url(randomBytes(18))}`,
         client_id_issued_at: Math.floor(Date.now() / 1000),
+        expires_at: Date.now() + registrationTtlMs,
         client_name: input.client_name ? input.client_name.slice(0, 200) : undefined,
         redirect_uris: [...redirectUris],
         grant_types: [...grantTypes],
@@ -337,11 +534,25 @@ export function createOAuthServer() {
       };
       if (authMethod === 'client_secret_post') {
         record.client_secret = b64url(randomBytes(32));
-        // RFC 7591 §3.2.1: required whenever a secret is issued; 0 = never expires.
-        record.client_secret_expires_at = 0;
+        // F18: verification runs against the digest; the plaintext copy is kept
+        // only because RFC 7592 §3.1 requires the AS to be able to return it.
+        record.client_secret_hash = digest(record.client_secret);
+        // RFC 7591 §3.2.1: required whenever a secret is issued. The secret
+        // cannot outlive the registration TTL, so it expires with it.
+        record.client_secret_expires_at = Math.floor(record.expires_at / 1000);
       }
+      const registrationAccessToken = `${REGISTRATION_ACCESS_TOKEN_PREFIX}${b64url(randomBytes(32))}`;
+      record.registration_access_token_hash = digest(registrationAccessToken);
+      record.client_uri = `${baseUrl}/oauth/register/${record.client_id}`;
       registeredClients.set(record.client_id, record);
-      return { client: { ...record, scope: scopes ? scopes.join(' ') : undefined } };
+      everRegistered = true;
+      return {
+        client: {
+          ...clientMetadata(record),
+          registration_access_token: registrationAccessToken,
+          registration_client_uri: `${baseUrl}/oauth/register/${record.client_id}`,
+        },
+      };
     },
 
     /**
@@ -379,19 +590,38 @@ export function createOAuthServer() {
       if (canonicalResource !== null && !acceptedAudiences().has(canonicalResource)) {
         return { error: `Unsupported resource: ${resource}` };
       }
-      const requested = Array.isArray(scope) ? scope : ['read'];
+      // RFC 7591: a registered client must present one of its registered
+      // redirect URIs and may not exceed the scope it registered with.
+      const client = getClient(client_id);
+      // An omitted scope falls back to what the client registered for, so a
+      // client registered with `scope` is not forced to repeat it (which used
+      // to fall back to `['read']` and trip the registration cap). A space
+      // separated string is honoured as well as an array.
+      // N2 (decided decision, not accident): RFC 7591 §2 says an omitted
+      // `scope` means the AS may grant whatever the caller is entitled to, so a
+      // client registered *without* `scope` has no registration cap and the
+      // role scopes alone bound it. A client that registers `scope` gets that
+      // as its cap, and as its default when it omits the parameter.
+      let requested;
+      if (scope === undefined) {
+        requested = client?.scope ? [...client.scope] : ['read'];
+      } else {
+        requested = (Array.isArray(scope) ? scope : String(scope).split(' '))
+          .map(s => String(s).trim())
+          .filter(Boolean);
+      }
+      if (requested.length === 0) {
+        return { error: 'No scope requested: send at least one scope or omit the parameter' };
+      }
       if (requested.some(s => !ALL_SCOPES.has(s))) {
         return { error: 'Unknown scope requested' };
       }
       const roleScopes = new Set(ROLES[role]);
-      // RFC 7591: a registered client must present one of its registered
-      // redirect URIs and may not exceed the scope it registered with.
-      const client = registeredClients.get(client_id);
       // The sim client is only implicit: it is not a registered client, so a
       // production-shaped deployment (SIMULATION_MODE=false) must use DCR.
       const simAllowed =
         client_id === 'callforge-sim' &&
-        (registeredClients.size === 0 || process.env.SIMULATION_MODE !== 'false');
+        (!everRegistered || process.env.SIMULATION_MODE !== 'false');
       if (!client && !simAllowed) {
         return { error: `Unknown client_id: ${client_id}` };
       }
@@ -415,6 +645,9 @@ export function createOAuthServer() {
       pendingCodes.set(code, {
         tenant_id,
         client_id,
+        // F13: RFC 6749 §4.1.3 makes redirect_uri mandatory at the token
+        // endpoint when it was sent at authorize; bind it to the code.
+        redirect_uri: redirect_uri || null,
         role,
         scope: granted,
         resource: canonicalResource,
@@ -432,33 +665,47 @@ export function createOAuthServer() {
       code_verifier,
       client_id = 'callforge-sim',
       client_secret,
+      redirect_uri,
     }) {
       if (grant_type !== 'authorization_code') {
-        return { error: 'Unsupported grant_type' };
+        return { error: 'unsupported_grant_type', error_description: 'Unsupported grant_type' };
       }
       const record = pendingCodes.get(code);
       if (!record) {
-        return { error: 'Invalid authorization code' };
+        return { error: 'invalid_grant', error_description: 'Invalid authorization code' };
       }
       if (record.used) {
-        return { error: 'Authorization code already used' };
+        return { error: 'invalid_grant', error_description: 'Authorization code already used' };
       }
       if (record.expires_at < Date.now()) {
-        return { error: 'Authorization code expired' };
+        return { error: 'invalid_grant', error_description: 'Authorization code expired' };
       }
       if (record.client_id !== client_id) {
-        return { error: 'Client mismatch' };
+        return { error: 'invalid_grant', error_description: 'Client mismatch' };
       }
-      const client = registeredClients.get(record.client_id);
+      // F13: the code, not the request, decides which redirect_uri is legal.
+      if (record.redirect_uri) {
+        if (!redirect_uri) {
+          return { error: 'invalid_grant', error_description: 'redirect_uri required' };
+        }
+        if (!sameRedirectUri(record.redirect_uri, redirect_uri)) {
+          return { error: 'invalid_grant', error_description: 'redirect_uri mismatch' };
+        }
+      }
+      const client = getClient(record.client_id);
+      // Deleting a registration revokes its outstanding codes too; only the
+      // implicit simulation client has no registry entry.
+      if (!client && record.client_id !== 'callforge-sim') {
+        return { error: 'invalid_grant', error_description: 'Unknown client' };
+      }
       if (client?.token_endpoint_auth_method === 'client_secret_post') {
-        const presentedSecret = Buffer.from(client_secret || '');
-        const expectedSecret = Buffer.from(client.client_secret);
-        if (
-          presentedSecret.length !== expectedSecret.length ||
-          !timingSafeEqual(presentedSecret, expectedSecret)
-        ) {
-          record.used = true;
-          return { error: 'Client authentication failed' };
+        if (!digestEquals(client_secret || '', client.client_secret_hash || '')) {
+          // F19: the code stays redeemable so a corrected secret retry works.
+          return {
+            status: 401,
+            error: 'invalid_client',
+            error_description: 'Client authentication failed',
+          };
         }
       }
       const presented = code_verifier ? Buffer.from(pkceS256(code_verifier)) : Buffer.alloc(0);
@@ -468,7 +715,7 @@ export function createOAuthServer() {
       if (!verifierOk) {
         // OAuth 2.1: invalidate the code after a failed PKCE check (F5).
         record.used = true;
-        return { error: 'PKCE verification failed' };
+        return { error: 'invalid_grant', error_description: 'PKCE verification failed' };
       }
       record.used = true;
       const now = Math.floor(Date.now() / 1000);
@@ -489,6 +736,84 @@ export function createOAuthServer() {
         expires_in: TOKEN_TTL_SECONDS,
         scope: record.scope.join(' '),
       };
+    },
+
+    /**
+     * RFC 7592 §2 management read (GET). Authentication is the
+     * registration_access_token issued at registration; an unknown or expired
+     * client id and a wrong token both answer 401 so ids are not enumerable.
+     */
+    readRegisteredClient(clientId, registrationAccessToken) {
+      const record = authorizeRegistration(clientId, registrationAccessToken);
+      if (record.error) {
+        return record;
+      }
+      return { client: { ...clientMetadata(record), registration_client_uri: record.client_uri } };
+    },
+
+    /**
+     * RFC 7592 §3 full metadata replacement (PUT). The client id is immutable,
+     * the secret is not rotated here, and the redirect/scope rules are the
+     * registration ones so an update cannot widen what it was not granted.
+     */
+    updateRegisteredClient(clientId, registrationAccessToken, input) {
+      const record = authorizeRegistration(clientId, registrationAccessToken);
+      if (record.error) {
+        return record;
+      }
+      if (!input || typeof input !== 'object' || Array.isArray(input)) {
+        return {
+          status: 400,
+          error: 'invalid_client_metadata',
+          error_description: 'Body must be a JSON object',
+        };
+      }
+      if (input.client_id !== undefined && input.client_id !== clientId) {
+        return {
+          status: 400,
+          error: 'invalid_client_metadata',
+          error_description: 'client_id is immutable',
+        };
+      }
+      const metadata = validateClientMetadata(input);
+      if (metadata.error) {
+        return {
+          status: 400,
+          error: metadata.error,
+          error_description: metadata.error_description,
+        };
+      }
+      record.redirect_uris = [...metadata.redirectUris];
+      record.grant_types = [...metadata.grantTypes];
+      record.response_types = [...metadata.responseTypes];
+      record.token_endpoint_auth_method = metadata.authMethod;
+      record.scope = metadata.scopes;
+      // RFC 7592 §3: an omitted client_name clears it rather than persisting
+      // a stale value the client no longer asserts.
+      record.client_name = input.client_name ? input.client_name.slice(0, 200) : undefined;
+      // A confidential client without a secret cannot authenticate, and a
+      // public client should not keep returning one, so the secret follows the
+      // declared auth method instead of lingering from an earlier state.
+      if (metadata.authMethod === 'client_secret_post' && !record.client_secret_hash) {
+        record.client_secret = b64url(randomBytes(32));
+        record.client_secret_hash = digest(record.client_secret);
+        record.client_secret_expires_at = Math.floor(record.expires_at / 1000);
+      } else if (metadata.authMethod === 'none') {
+        delete record.client_secret;
+        delete record.client_secret_hash;
+        delete record.client_secret_expires_at;
+      }
+      return { client: { ...clientMetadata(record), registration_client_uri: record.client_uri } };
+    },
+
+    /** RFC 7592 §4 delete. The secret and token die with the record. */
+    deleteRegisteredClient(clientId, registrationAccessToken) {
+      const record = authorizeRegistration(clientId, registrationAccessToken);
+      if (record.error) {
+        return record;
+      }
+      registeredClients.delete(clientId);
+      return { deleted: true };
     },
 
     /** Extract + verify Bearer context from a request. */

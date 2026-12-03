@@ -325,3 +325,209 @@
 - Remaining work estimate: F5-F7/F19 hardening ~1 cycle; F8-F20 details ~1 cycle; 7592+CIMD ~1 cycle
   gated on the durability decision. Branch is then OAuth-conformance complete short of the owner IdP
   pick (SEC-001).
+
+## Cycle 252 — M09 DCR hardening (PR #225), review B1-B4 remediated
+
+- Scope: the F5/F6/F7/F19 hardening next-action plus the adjacent cheap findings F9 (malformed JSON),
+  F12, F16, F17, F20. New branch stacked on #224, one write lease.
+- Delivered: 24 h registration TTL with lazy eviction and an `everRegistered` latch (F5, and B1 keeps
+  the F4 sim exemption closed); per-source 100/60 s sliding window returning 429 + `Retry-After`, keyed
+  on a trusted `X-Forwarded-For` hop only when `CALLFORGE_TRUST_PROXY=true` (B3), map entries purged on
+  age-out (B4); 64 KB body cap 413 and 2048-char redirect cap (F6); RFC 6749 §5.2 codes with `no-store`
+  (F7), `invalid_client` 401; malformed JSON 400 on all three body endpoints (F9, plus the B2 authorize
+  regression); empty array rejection (F12); rejected registrations audited fire-and-forget (F16);
+  405 + `Allow: POST` (F17); bad secret no longer burns the code (F19); dedupe before the 1-5 bound (F20).
+- Tests: 14 new in `tests/m09-dcr.test.mjs` (B1 unit, B2 authorize/token 400+413, B3 trusted vs
+  untrusted keying, dedupe-before-bound, TTL expiry via a short-TTL server, 429 + Retry-After, 405,
+  audit row). Suite 178/178 x3, eslint, tsc, prettier clean, `pnpm audit --prod` 0 findings.
+- Independent review (separate read-only Hermes session, detached worktree; Codex CLI still 401
+  `token_expired`): CHANGES-REQUESTED at `d9d5a18` on B1-B4, remediated at `96f00f6`; second pass at
+  `5c98774` ACCEPT. Both residuals fixed at the docs tip (lazy window purge documented; audit `.catch`).
+  Record `management/M09_DCR_HARDENING_REVIEW.md`.
+- Heads: `d9d5a18` (hardening), `96f00f6` (B1-B4), `5c98774` (worktree ignore), tip `f231c4d` (docs).
+  PR #225 (draft, stacked on #224).
+- Not done: body accumulation still decodes per chunk (multi-byte splits can inflate the cap), no
+  `/oauth/token` rate limit or per-code attempt counter, 503 capacity path untested, F8/F10/F11/F13/F14/
+  F15/F18, RFC 7592/CIMD/durability.
+- Nothing merged, deployed, activated, spent or published.
+- Resource use: ~24 min wall (over the 20-min bound by the two review passes), ~120k tokens, one branch,
+  two read-only reviewer sessions, no paid calls.
+- CI `verify` PASS run 46719303530 on `ec07055c`.
+- Telegram: digest sent (window opened 18:30Z, last digest 12:30Z).
+- Telegram receipt: `sent` (8400775109), 19:06Z.
+- Remaining work estimate: body-buffer fix + F8/F10/F11/F13/F14/F15 + capacity test ~1 cycle; RFC 7592/
+  CIMD ~1 cycle gated on the durability decision. The branch is OAuth-conformance complete short of
+  those and the owner IdP pick.
+
+## Cycle 253 — 2026-12-01T19:23Z–19:36Z — DCR body cap + 503 back-off
+
+- Sync check: `origin/main` `28c9040` is an ancestor of HEAD, local `fix/m09-dcr-hardening` was level
+  with its remote at `2454ad1` when the cycle opened. No legacy-repo writes.
+- Task (cycle 252 item 2, first half): `readJsonBody` decoded each chunk into a string, so a multi-byte
+  UTF-8 character split across chunk boundaries became U+FFFD and the 64 KB cap measured re-encoded
+  bytes rather than bytes received — an over-cap body of 3-byte characters could pass, and any non-ASCII
+  `client_name` could be stored corrupted.
+- Change `133f64a`: raw `Buffer` chunks plus a byte counter, one decode after `end`, chunks dropped on
+  oversize. Capacity 503 now returns `Retry-After: 60` and `sendOAuthError` emits the header for 503 as
+  well as 429. `maxRegisteredClients` is an injectable option (default 500 unchanged) so the 503 path is
+  testable without 500 registrations.
+- Tests: 3 new in `tests/m09-dcr.test.mjs` — chunk-boundary multi-byte preservation, an exactly 65536-byte
+  body (201) versus 65537 (413), and 503 + `Retry-After` + `no-store` at a cap of 2. All three fail on
+  the parent `2454ad1` (verified: corrupted name `\ufffd\ufffd…`, missing header). Suite 181/181 x3,
+  eslint 0/0, tsc, prettier, `pnpm audit --prod` clean; CI `verify` PASS run 46726176108.
+- Independent review (separate read-only session, detached worktree, exact SHA): ACCEPT, N1-N4
+  non-blocking. N1 is real and worth taking next: `handleSimulateCall`/`handleSimulateConversation`
+  still do an uncapped `body += chunk` and carry the same corruption behind auth.
+  Record `management/M09_DCR_BODY_CAP_REVIEW.md`; docs tip `46c0d9c`.
+- Heads: `133f64a` (fix), `46c0d9c` (review record), `b9285fb` (ledger). The ledger push failed CI on
+  `prettier --check` (management markdown), fixed at `f92f4dc`; CI `verify` PASS run 46726706507.
+- Nothing merged, deployed, activated, spent or published. PR #225 remains draft, stacked on #224.
+- Resource use: ~13 min wall, ~70k tokens, one worktree, one write branch, no paid calls.
+- Remaining work estimate: N1 + F8/F10/F11/F13/F14/F15/F18 ≈ 1 cycle; RFC 7592/CIMD ≈ 1 cycle gated on
+  the registry-durability decision; merge ordering and the IdP pick stay owner-gated.
+- Telegram: not sent — last digest 19:06Z, next window opens 01:06Z; this is review-finding remediation,
+  not a milestone acceptance or gate failure.
+
+## Cycle 254 — 2026-12-01T20:02Z–20:22Z — N1 simulate body reader
+
+- Sync check: `origin/main` `28c9040` is an ancestor of HEAD; `fix/m09-dcr-hardening` opened level with its
+  remote at `61df236`. One write lease, no legacy-repo writes.
+- Task (cycle 253 item 2 lead, N1 from the `133f64a` review): both `/simulate` handlers did `body += chunk`
+  in a loop — the same per-chunk decode bug as the OAuth routes (U+FFFD on a split multi-byte character)
+  and no cap whatsoever behind auth.
+- Change `fd7f185`: both handlers route through `readJsonBody` (byte cap 64 KB → 413 `invalid_request`
+  with `no-store`, raw `Buffer` chunks decoded once, malformed JSON 400 instead of an unhandled rejection
+  that left the request hanging, JSON `null` 400 instead of a `TypeError` 500 via a
+  `typeof body === 'object'` guard). `guard()` still runs before the read.
+- Tests: 6 new in `tests/n1-simulate-body.test.mjs` — chunk-split emoji round-tripped through the DB,
+  exactly 65536 bytes (201) vs 65537 (413), malformed JSON 400 on both handlers, conversation-side
+  413/400 + `no-store`, JSON `null` 400, fixture smoke. Four fail on the parent (verified). Suite 187/187
+  x3, eslint 0, tsc, prettier, `pnpm audit --prod` clean.
+- Independent review (separate read-only session, detached worktree, exact SHA): ACCEPT, no blocking
+  finding, N1-N4 non-blocking; its own N1 (asymmetric conversation coverage) fixed at `69b44ab`.
+  Record `management/M09_SIMULATE_BODY_N1_REVIEW.md`.
+- Heads: `fd7f185` (fix), `69b44ab` (N1 test), `d3d914a` (review record). PR #225 remains draft on #224.
+- Nothing merged, deployed, activated, spent or published.
+- Resource use: ~20 min wall, ~95k tokens, one worktree, one write branch, one reviewer session, no paid
+  calls.
+- Remaining work estimate: N2 + F8/F10/F11/F13/F14/F15/F18 ≈ 1 cycle; RFC 7592/CIMD/durability ≈ 1 cycle
+  each, gated on the owner durability decision. Merge order and the IdP pick stay owner-gated.
+- Telegram: not sent — last digest 19:06Z; next window 01:06Z. This is review-finding remediation.
+
+## Cycle 255 — 2026-12-01T20:39Z–21:05Z — N2 guard-before-read ordering pin
+
+- Sync check: `origin/main` `28c9040` is an ancestor of HEAD; `fix/m09-dcr-hardening` opened level with
+  its remote at `76c485a`. One write lease, no legacy-repo writes.
+- Task (cycle 254 item 2 lead, N2 from the `fd7f185` review): nothing pinned that `guard()` runs before
+  `readJsonBody()` on the simulate routes, so a regression hoisting the read would still pass.
+- Change `4cfe74f` (test-only): `tests/n2-guard-before-read.test.mjs` opens a POST that declares a body
+  and never sends it, then asserts 401 arrives inside a settle bound; an unauthenticated 70 000-byte claim
+  must answer 401, not 413; a read-only token against `/simulate/call` must answer 403. A control test
+  asserts an authorized caller gets nothing at the mark and only then completes the body.
+- Discrimination verified: patching both handlers to read before `guard()` fails 3 of 4; control passes
+  both ways. Suite 191/191 (x3 before the tune), eslint 0, tsc, prettier, `pnpm audit --prod` clean.
+- Independent review (separate read-only session, detached worktree, exact SHA): ACCEPT, no blocking
+  finding, five non-blocking; its N1 (300 ms settle bound) tuned at `4d3f09b` → 1500 ms.
+  Record `management/M09_SIMULATE_GUARD_ORDER_N2_REVIEW.md`.
+- Heads: `4cfe74f` (test), `4d3f09b` (tune), `6ec89f4` (review record). PR #225 remains draft on #224.
+- Nothing merged, deployed, activated, spent or published.
+- Resource use: ~26 min wall, ~80k tokens, one worktree plus one reviewer worktree, one write branch,
+  one reviewer session, no paid calls.
+- Remaining work estimate: F8/F10/F11 then F13/F14/F15/F18 ≈ 1–2 cycles; RFC 7592/CIMD/durability ≈ 1
+  cycle each, gated on the owner durability decision. Merge order and the IdP pick stay owner-gated.
+- Telegram: not sent — last digest 19:06Z, next window opens 01:06Z; review-finding remediation, not a
+  milestone acceptance or gate failure.
+- CI `verify` PASS run 46740928856 at `e75e46a`.
+- Branch tip `e454620` CI `verify` PASS run 46741133867; remote SHA verified equal, PR #225 draft, review worktree reclaimed.
+
+## Cycle 256 — 2026-12-02T13:25Z–13:40Z — F8/F10/F11 review and N1/N3 remediation
+
+- Sync check: `origin/main` `28c9040` is an ancestor of HEAD; `fix/m09-dcr-hardening` opened level
+  with its remote at `47dd34b`. One write lease, no legacy-repo writes.
+- Toolchain: `/root/.hermes/cache/scratch/node24` had been idle-pruned (only system node 22.22.1,
+  below the repo's `engines: >=24`). Re-provisioned node v24.23.0 from nodejs.org before any gate.
+- Unrecorded work found: `47dd34b` (F8/F10/F11) was already pushed with CI PASS but had no ledger
+  entry and no review (review finding N5). This cycle closed the gap instead of starting new code.
+- Review (read-only detached worktree at the exact SHA + live-server probes): ACCEPT for F8/F10/F11,
+  five non-blocking findings. Discrimination first re-verified: the committed file fails 6 of 8 on
+  the parent `4d3f09b`. Probes confirmed private-use query matching, upper-case scheme tolerance,
+  path-suffix and different-query rejection, loopback any-port acceptance with host pinning,
+  duplicate collapsing, the 5-URI bound, the 2048-char cap, and the registration scope cap.
+- N1 (`36fc1a1`): `scope: ''` parsed to `[]` and returned "Role does not allow any requested
+  scope"; now "No scope requested".
+- N3 (`36fc1a1`): `com.example.app:cb` parses with hostname `cb` in WHATWG URL, so the
+  authority-component rule never fired; RFC 8252 §7.1 allows one slash and an absolute path, so
+  the private-use pathname must start with `/`. Both new tests fail on `47dd34b`, pass after.
+- Tests: suite 201/201 x3, eslint 0, tsc, prettier, `pnpm audit --prod` clean. CI `verify` PASS on the
+  tip containing `36fc1a1` (`696863c`, run 46892263143); the review record commit `258e7d6` also passed
+  (run 46892001223).
+- Heads: `47dd34b` (F8/F10/F11, prior cycle), `36fc1a1` (N1/N3), `258e7d6` (review record).
+  PR #225 remains draft on #224.
+- Open: N2 (no-scope registration is uncapped), N4 (userinfo kept in stored URI), F13/F14/F15/F18.
+- Telegram: one digest sent 13:33Z (previous 19:06Z on 2026-12-01, window open), CLI returned `sent`.
+- Nothing merged, deployed, activated, spent or published.
+- Resource use: ~15 min wall, ~85k tokens, one worktree, one write branch, one review worktree,
+  no paid calls, no reviewer subagent (delegate_task unavailable in this profile).
+- Remaining work estimate: F13/F14/F15/F18 + N2/N4 ≈ 1 cycle; RFC 7592/CIMD/durability ≈ 1 cycle
+  each, gated on the owner durability decision. Merge order and the IdP pick stay owner-gated.
+
+## Cycle 257 — 2026-12-03T23:09Z–23:20Z — F13/F14/F15/N2/N4 remediation and review
+
+- Sync check: `origin/main` `28c9040` still an ancestor (0 behind); `fix/m09-dcr-hardening` opened level
+  with its remote at `916010f`. One write lease, no legacy-repo writes. Working tree clean on entry.
+- Toolchain: `node24/` pruned again by the scratch sweeper; re-provisioned v24.23.0 before any gate
+  (now a standing per-cycle step; the sweeper will keep taking it).
+- Selected as the top unblocked task: the last DCR review findings other than F18.
+- Code `94ba21f`: F13 (authorization code carries the authorize-time `redirect_uri`; token exchange
+  requires a `sameRedirectUri` match — missing/mismatch is a 400 that leaves the code redeemable),
+  F14 (absolute discovery URLs from `CALLFORGE_PUBLIC_URL` or the request origin via
+  `x-forwarded-proto`), F15 (`CALLFORGE_DCR=off` → 403, README section), N4 (userinfo stripped from
+  the canonical stored URI), N2 (RFC 7591 §2 omitted-scope behaviour recorded as a decision and pinned).
+- Discrimination: the F13/F14/F15/N4 tests fail on `36fc1a1` (4 failed / 32 passed); the N2 test passes
+  there by design. Tip: suite 205/205 x3, eslint 0, tsc clean, prettier clean, `pnpm audit --prod` clean.
+- Review: read-only detached worktree at `6f32368` plus eight live-server probes (absolute discovery on
+  a configured origin, userinfo stripped, missing/mismatch/correct URI, code survival, unchanged sim
+  path, 403 off / 201 on, no-scope registration reaching `admin`). Verdict ACCEPT, R1/R2 non-blocking
+  (`management/M09_F13_F14_F15_N2_N4_REVIEW.md`).
+- CI `verify` PASS run 47225076851 at `6f32368`; ledger tip `e56c428` also PASS (run 47225363136).
+- Heads: `94ba21f` (code), `be5dc9e` (this record is committed on top of the log push). PR #225 draft
+  on #224. Remote SHA verified equal to local after each push.
+- Open: F18 only, from the #224 review. Merge order and the IdP pick remain owner-gated.
+- Telegram: one digest (last digest 2026-12-02 13:33Z, window long open), CLI receipt checked.
+- Nothing merged, deployed, activated, spent or published.
+- Resource use: ~11 min wall, ~65k tokens, one write branch, one review worktree (reclaimed), no paid calls.
+- Remaining work estimate: F18 ≈ 1 cycle plus review, gated then on the owner durability decision for
+  RFC 7592 storage. RFC 7592/CIMD/durability ≈ 1 cycle each after that.
+
+## Cycle 258 — 2026-12-03T23:46Z–00:05Z — F18 RFC 7592 management + secret hashing, review, B1/B2
+
+- Sync check: `origin/main` `28c9040` still an ancestor (0 behind); `fix/m09-dcr-hardening` opened level
+  with its remote at `e3ad860`. One write lease; working tree clean on entry; no legacy-repo writes.
+- Toolchain: `node24/` present (v24.23.0) this cycle.
+- Selected as the top unblocked task: F18, the last open #224 finding.
+- Code `1c4bf1e`: registration returns `registration_access_token` + absolute `registration_client_uri`;
+  `GET|PUT|DELETE /oauth/register/{client_id}` with that bearer token; 401 `invalid_token` + Bearer
+  challenge for missing/wrong/unknown (ids not enumerable, secret not a token); immutable `client_id`;
+  shared `validateClientMetadata()` so PUT cannot widen redirect/scope rules; omitted `client_name`
+  clears; DELETE 204 and audit entries; SHA-256 digest verification for secrets and registration tokens
+  with plaintext retained only for the registration response and the §3.1 read; 405 + `Allow`; README.
+- Discrimination: 7/8 new tests fail on parent `e3ad860`.
+- Review: read-only detached worktree at `1c4bf1e` + live-server probes. Two blockers found:
+  B1 a PUT that switched to `client_secret_post` left no secret, so the token endpoint threw a
+  `TypeError` 500, and switching back to `none` kept returning a dead secret; B2 a code issued before
+  DELETE still minted a token. Fixed at `60642ca` (secret follows the auth method, defensive digest
+  compare, `invalid_grant` for a gone client with `callforge-sim` exempt). Both regression tests fail
+  on `1c4bf1e`. Probes at `60642ca`: 201 + `cf_reg_` token, GET 200 `no-store`, no-token 401 +
+  challenge, digest-as-token 401, PUT redirect 200 + authorize 200 on the new URI, changed id 400,
+  real secret 200 / digest rejected at token, DELETE 204 then GET 401, pre-delete code
+  `invalid_grant`, empty secret 401 not 500, body `client_secret` ignored, sim path unchanged.
+- Tests: suite 215/215 x3, eslint 0, tsc clean, prettier clean, `pnpm audit --prod` clean. CI `verify`
+  PASS run 47231047602 at `60642ca` (earlier `1c4bf1e` run 47230865111 also PASS).
+- Heads: `1c4bf1e` (code), `60642ca` (B1/B2 remediation); review record and this ledger entry on top.
+  PR #225 remains draft on #224. Remote SHA verified equal after each push; review worktree reclaimed.
+- State: #224 F5-F20 all closed. Merge order and the durability/IdP decisions remain owner-gated.
+- Telegram: one digest sent 00:07Z (previous 2026-12-02 13:33Z, window open), CLI returned `sent`.
+- Nothing merged, deployed, activated, spent or published.
+- Resource use: ~19 min wall, ~110k tokens, one write branch, one review worktree, no paid calls.
+- Remaining estimate: durability-gated work (RFC 7592 rotation/TTL, CIMD) ≈ 1 cycle each after the
+  owner decision; R1 rate limiting ≈ 1 small cycle, independent. No completion percentages claimed.
