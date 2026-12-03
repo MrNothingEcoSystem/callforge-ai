@@ -242,6 +242,17 @@
         "ci": "pass (runs 46892001223 at 258e7d6, 46892263143 at tip 696863c)",
         "review": "cycle-run read-only ACCEPT, 5 non-blocking; N1/N3 fixed (management/M09_F8F10F11_REVIEW.md)",
         "open": "N2 client registered without scope is uncapped, N4 userinfo kept in stored URI, N5 ledger lag; F13/F14/F15/F18 still open"
+      },
+      "f18": {
+        "date": "2026-12-03",
+        "branch": "fix/m09-dcr-hardening",
+        "pr": 225,
+        "code": "1c4bf1e, remediated at 60642ca",
+        "verdict": "RFC 7592 GET/PUT/DELETE management with registration_access_token, sha256-digest secret and token verification; review found B1 (auth-method switch lost/gassed the secret) and B2 (code survived DELETE), both fixed; ACCEPT, R1-R4 non-blocking",
+        "tests": "215/215 x3",
+        "ci": "pass (run 47231047602 on 60642ca)",
+        "review": "management/M09_F18_MGMT_REVIEW.md",
+        "open": "in-memory registry; no management rate limit, no secret rotation/TTL extension (R1-R4); owner durability decision"
       }
     },
     {

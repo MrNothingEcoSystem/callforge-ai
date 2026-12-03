@@ -322,3 +322,26 @@ Next, in the priority order that now applies:
 3. RFC 7592/CIMD/registry durability still want the owner durability decision.
 4. Owner: M02 IdP pick for SEC-001 step 2 (settles whether this AS survives at all in prod).
 5. Owner: archival policy (#222 F1); TECH-004 direction; restore a working Codex login.
+
+## Cycle 258 — F18 RFC 7592 management + secret hashing (`60642ca`); DCR findings closed
+
+`fix/m09-dcr-hardening` (PR #225, draft, stacked on #224) now carries the last open #224 finding:
+`GET|PUT|DELETE /oauth/register/{client_id}` authenticated by an RFC 7592 `registration_access_token`
+issued at registration, with client ids non-enumerable (401 `invalid_token` + Bearer challenge for
+missing, wrong and unknown tokens, and a client secret is not accepted as a registration token),
+immutable `client_id`, the shared redirect/scope rules so an update cannot widen them, and DELETE 204.
+Secrets and tokens are verified against SHA-256 digests; plaintext survives only for the registration
+response and the §3.1 read. Review found two blockers — an auth-method switch that lost the secret and
+500'd the token endpoint (B1) and a code that outlived its deleted client (B2) — both fixed at
+`60642ca`. Suite 215/215 x3, lint/tsc/prettier/audit clean, CI `verify` PASS run 47231047602; review
+ACCEPT with R1-R4 non-blocking (`management/M09_F18_MGMT_REVIEW.md`).
+
+`#224` F5-F20 are now all closed. Next, in priority order:
+
+1. Owner merge decision unchanged: #217, #219, #220, #221, #222, #223, #224, then #225.
+2. Owner: DCR registry durability — the register/management model is now feature-complete but the
+   registry, tokens and digests are still in memory, so everything dies on restart (and RFC 7592 §3
+   secret rotation/TTL extension, R3, waits on it). CIMD likewise depends on a durable client store.
+3. R1 management rate limiting is independent of durability and can be taken alone.
+4. Owner: M02 IdP pick for SEC-001 step 2 (settles whether this AS survives at all in prod).
+5. Owner: archival policy (#222 F1); TECH-004 direction; restore a working Codex login.

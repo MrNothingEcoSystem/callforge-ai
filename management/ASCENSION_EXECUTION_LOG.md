@@ -498,3 +498,36 @@
 - Resource use: ~11 min wall, ~65k tokens, one write branch, one review worktree (reclaimed), no paid calls.
 - Remaining work estimate: F18 ≈ 1 cycle plus review, gated then on the owner durability decision for
   RFC 7592 storage. RFC 7592/CIMD/durability ≈ 1 cycle each after that.
+
+## Cycle 258 — 2026-12-03T23:46Z–00:05Z — F18 RFC 7592 management + secret hashing, review, B1/B2
+
+- Sync check: `origin/main` `28c9040` still an ancestor (0 behind); `fix/m09-dcr-hardening` opened level
+  with its remote at `e3ad860`. One write lease; working tree clean on entry; no legacy-repo writes.
+- Toolchain: `node24/` present (v24.23.0) this cycle.
+- Selected as the top unblocked task: F18, the last open #224 finding.
+- Code `1c4bf1e`: registration returns `registration_access_token` + absolute `registration_client_uri`;
+  `GET|PUT|DELETE /oauth/register/{client_id}` with that bearer token; 401 `invalid_token` + Bearer
+  challenge for missing/wrong/unknown (ids not enumerable, secret not a token); immutable `client_id`;
+  shared `validateClientMetadata()` so PUT cannot widen redirect/scope rules; omitted `client_name`
+  clears; DELETE 204 and audit entries; SHA-256 digest verification for secrets and registration tokens
+  with plaintext retained only for the registration response and the §3.1 read; 405 + `Allow`; README.
+- Discrimination: 7/8 new tests fail on parent `e3ad860`.
+- Review: read-only detached worktree at `1c4bf1e` + live-server probes. Two blockers found:
+  B1 a PUT that switched to `client_secret_post` left no secret, so the token endpoint threw a
+  `TypeError` 500, and switching back to `none` kept returning a dead secret; B2 a code issued before
+  DELETE still minted a token. Fixed at `60642ca` (secret follows the auth method, defensive digest
+  compare, `invalid_grant` for a gone client with `callforge-sim` exempt). Both regression tests fail
+  on `1c4bf1e`. Probes at `60642ca`: 201 + `cf_reg_` token, GET 200 `no-store`, no-token 401 +
+  challenge, digest-as-token 401, PUT redirect 200 + authorize 200 on the new URI, changed id 400,
+  real secret 200 / digest rejected at token, DELETE 204 then GET 401, pre-delete code
+  `invalid_grant`, empty secret 401 not 500, body `client_secret` ignored, sim path unchanged.
+- Tests: suite 215/215 x3, eslint 0, tsc clean, prettier clean, `pnpm audit --prod` clean. CI `verify`
+  PASS run 47231047602 at `60642ca` (earlier `1c4bf1e` run 47230865111 also PASS).
+- Heads: `1c4bf1e` (code), `60642ca` (B1/B2 remediation); review record and this ledger entry on top.
+  PR #225 remains draft on #224. Remote SHA verified equal after each push; review worktree reclaimed.
+- State: #224 F5-F20 all closed. Merge order and the durability/IdP decisions remain owner-gated.
+- Telegram: one digest (last digest 2026-12-02 13:33Z, window open), CLI receipt checked.
+- Nothing merged, deployed, activated, spent or published.
+- Resource use: ~19 min wall, ~110k tokens, one write branch, one review worktree, no paid calls.
+- Remaining estimate: durability-gated work (RFC 7592 rotation/TTL, CIMD) ≈ 1 cycle each after the
+  owner decision; R1 rate limiting ≈ 1 small cycle, independent. No completion percentages claimed.
