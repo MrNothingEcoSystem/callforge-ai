@@ -526,7 +526,7 @@
 - Heads: `1c4bf1e` (code), `60642ca` (B1/B2 remediation); review record and this ledger entry on top.
   PR #225 remains draft on #224. Remote SHA verified equal after each push; review worktree reclaimed.
 - State: #224 F5-F20 all closed. Merge order and the durability/IdP decisions remain owner-gated.
-- Telegram: one digest (last digest 2026-12-02 13:33Z, window open), CLI receipt checked.
+- Telegram: one digest sent 00:07Z (previous 2026-12-02 13:33Z, window open), CLI returned `sent`.
 - Nothing merged, deployed, activated, spent or published.
 - Resource use: ~19 min wall, ~110k tokens, one write branch, one review worktree, no paid calls.
 - Remaining estimate: durability-gated work (RFC 7592 rotation/TTL, CIMD) ≈ 1 cycle each after the
