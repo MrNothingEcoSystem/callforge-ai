@@ -302,3 +302,23 @@ Next, in priority order:
 5. Owner: archival policy (#222 F1); TECH-004 direction; restore a working Codex login.
 6. Toolchain note: `node24/` had been pruned from the scratch dir; re-provisioned (v24.23.0) this
    cycle. Re-check it before the gates every cycle.
+
+## Cycle 257 — F13/F14/F15/N2/N4 landed (`94ba21f`), reviewed, docs `6f32368`
+
+`fix/m09-dcr-hardening` (PR #225, draft, stacked on #224) closes the token-endpoint `redirect_uri`
+binding (RFC 6749 §4.1.3 — the code carries the URI and exchange requires a match, without burning
+the code), absolute discovery URLs (RFC 8414 §2, `CALLFORGE_PUBLIC_URL` or request origin), the
+`CALLFORGE_DCR=off` switch with README coverage, userinfo stripping in stored URIs, and N2 recorded
+as a decision with a pinning test. Four new tests fail on `36fc1a1`; suite 205/205 x3, lint/tsc/
+prettier/audit clean, CI `verify` PASS run 47225076851 at `6f32368`. Live probes at the tip confirmed
+every behaviour plus the unchanged sim path. Independent read-only review ACCEPT with two
+non-blocking findings (token check ordering, `x-forwarded-proto` trust) in
+`management/M09_F13_F14_F15_N2_N4_REVIEW.md`.
+
+Next, in the priority order that now applies:
+
+1. F18 — RFC 7592 management endpoint + secret hashing. Last open #224 finding; own cycle.
+2. Owner merge decision unchanged: #217, #219, #220, #221, #222, #223, #224, then #225.
+3. RFC 7592/CIMD/registry durability still want the owner durability decision.
+4. Owner: M02 IdP pick for SEC-001 step 2 (settles whether this AS survives at all in prod).
+5. Owner: archival policy (#222 F1); TECH-004 direction; restore a working Codex login.

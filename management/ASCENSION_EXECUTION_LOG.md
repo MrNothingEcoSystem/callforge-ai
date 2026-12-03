@@ -470,3 +470,31 @@
   no paid calls, no reviewer subagent (delegate_task unavailable in this profile).
 - Remaining work estimate: F13/F14/F15/F18 + N2/N4 ≈ 1 cycle; RFC 7592/CIMD/durability ≈ 1 cycle
   each, gated on the owner durability decision. Merge order and the IdP pick stay owner-gated.
+
+## Cycle 257 — 2026-12-03T23:09Z–23:20Z — F13/F14/F15/N2/N4 remediation and review
+
+- Sync check: `origin/main` `28c9040` still an ancestor (0 behind); `fix/m09-dcr-hardening` opened level
+  with its remote at `916010f`. One write lease, no legacy-repo writes. Working tree clean on entry.
+- Toolchain: `node24/` pruned again by the scratch sweeper; re-provisioned v24.23.0 before any gate
+  (now a standing per-cycle step; the sweeper will keep taking it).
+- Selected as the top unblocked task: the last DCR review findings other than F18.
+- Code `94ba21f`: F13 (authorization code carries the authorize-time `redirect_uri`; token exchange
+  requires a `sameRedirectUri` match — missing/mismatch is a 400 that leaves the code redeemable),
+  F14 (absolute discovery URLs from `CALLFORGE_PUBLIC_URL` or the request origin via
+  `x-forwarded-proto`), F15 (`CALLFORGE_DCR=off` → 403, README section), N4 (userinfo stripped from
+  the canonical stored URI), N2 (RFC 7591 §2 omitted-scope behaviour recorded as a decision and pinned).
+- Discrimination: the F13/F14/F15/N4 tests fail on `36fc1a1` (4 failed / 32 passed); the N2 test passes
+  there by design. Tip: suite 205/205 x3, eslint 0, tsc clean, prettier clean, `pnpm audit --prod` clean.
+- Review: read-only detached worktree at `6f32368` plus eight live-server probes (absolute discovery on
+  a configured origin, userinfo stripped, missing/mismatch/correct URI, code survival, unchanged sim
+  path, 403 off / 201 on, no-scope registration reaching `admin`). Verdict ACCEPT, R1/R2 non-blocking
+  (`management/M09_F13_F14_F15_N2_N4_REVIEW.md`).
+- CI `verify` PASS run 47225076851 at `6f32368`.
+- Heads: `94ba21f` (code), `be5dc9e` (this record is committed on top of the log push). PR #225 draft
+  on #224. Remote SHA verified equal to local after each push.
+- Open: F18 only, from the #224 review. Merge order and the IdP pick remain owner-gated.
+- Telegram: one digest (last digest 2026-12-02 13:33Z, window long open), CLI receipt checked.
+- Nothing merged, deployed, activated, spent or published.
+- Resource use: ~11 min wall, ~65k tokens, one write branch, one review worktree (reclaimed), no paid calls.
+- Remaining work estimate: F18 ≈ 1 cycle plus review, gated then on the owner durability decision for
+  RFC 7592 storage. RFC 7592/CIMD/durability ≈ 1 cycle each after that.
