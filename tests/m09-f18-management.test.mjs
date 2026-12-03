@@ -230,6 +230,83 @@ describe('M09 §7B RFC 7592 client management + secret hashing', () => {
     expect(authorize.body.error).toBe(`Unknown client_id: ${reg.body.client_id}`);
   });
 
+  it('moves the secret with the auth method: issues one on none->post, drops it on post->none', async () => {
+    const reg = await register();
+    const url = `/oauth/register/${reg.body.client_id}`;
+    const token = reg.body.registration_access_token;
+
+    const toPost = await request(port, 'PUT', url, {
+      token,
+      body: { redirect_uris: [REDIRECT], token_endpoint_auth_method: 'client_secret_post' },
+    });
+    expect(toPost.status).toBe(200);
+    expect(typeof toPost.body.client_secret).toBe('string');
+    expect(toPost.body.client_secret_expires_at).toBeGreaterThan(0);
+
+    // The freshly issued secret is the one the token endpoint expects.
+    const verifier = generateCodeVerifier();
+    const auth = await request(port, 'POST', '/oauth/authorize', {
+      body: {
+        tenant_id: tenantA,
+        client_id: reg.body.client_id,
+        redirect_uri: REDIRECT,
+        scope: 'read',
+        code_challenge: pkceS256(verifier),
+      },
+    });
+    const ok = await request(port, 'POST', '/oauth/token', {
+      body: {
+        grant_type: 'authorization_code',
+        code: auth.body.code,
+        client_id: reg.body.client_id,
+        client_secret: toPost.body.client_secret,
+        code_verifier: verifier,
+        redirect_uri: REDIRECT,
+      },
+    });
+    expect(ok.status).toBe(200);
+
+    const backToNone = await request(port, 'PUT', url, {
+      token,
+      body: { redirect_uris: [REDIRECT], token_endpoint_auth_method: 'none' },
+    });
+    expect(backToNone.status).toBe(200);
+    expect(backToNone.body.client_secret).toBeUndefined();
+    expect(backToNone.body.client_secret_expires_at).toBeUndefined();
+
+    const read = await request(port, 'GET', url, { token });
+    expect(read.body.client_secret).toBeUndefined();
+  });
+
+  it('revokes an outstanding authorization code when the client is deleted', async () => {
+    const reg = await register();
+    const verifier = generateCodeVerifier();
+    const auth = await request(port, 'POST', '/oauth/authorize', {
+      body: {
+        tenant_id: tenantA,
+        client_id: reg.body.client_id,
+        redirect_uri: REDIRECT,
+        scope: 'read',
+        code_challenge: pkceS256(verifier),
+      },
+    });
+    expect(auth.status).toBe(200);
+    await request(port, 'DELETE', `/oauth/register/${reg.body.client_id}`, {
+      token: reg.body.registration_access_token,
+    });
+    const exchange = await request(port, 'POST', '/oauth/token', {
+      body: {
+        grant_type: 'authorization_code',
+        code: auth.body.code,
+        client_id: reg.body.client_id,
+        code_verifier: verifier,
+        redirect_uri: REDIRECT,
+      },
+    });
+    expect(exchange.status).not.toBe(200);
+    expect(exchange.body.error).toBe('invalid_grant');
+  });
+
   it('answers 405 with an Allow header on an unsupported management method', async () => {
     const reg = await register();
     const res = await request(port, 'POST', `/oauth/register/${reg.body.client_id}`);

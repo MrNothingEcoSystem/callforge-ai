@@ -693,8 +693,13 @@ export function createOAuthServer(options = {}) {
         }
       }
       const client = getClient(record.client_id);
+      // Deleting a registration revokes its outstanding codes too; only the
+      // implicit simulation client has no registry entry.
+      if (!client && record.client_id !== 'callforge-sim') {
+        return { error: 'invalid_grant', error_description: 'Unknown client' };
+      }
       if (client?.token_endpoint_auth_method === 'client_secret_post') {
-        if (!digestEquals(client_secret || '', client.client_secret_hash)) {
+        if (!digestEquals(client_secret || '', client.client_secret_hash || '')) {
           // F19: the code stays redeemable so a corrected secret retry works.
           return {
             status: 401,
@@ -786,6 +791,18 @@ export function createOAuthServer(options = {}) {
       // RFC 7592 §3: an omitted client_name clears it rather than persisting
       // a stale value the client no longer asserts.
       record.client_name = input.client_name ? input.client_name.slice(0, 200) : undefined;
+      // A confidential client without a secret cannot authenticate, and a
+      // public client should not keep returning one, so the secret follows the
+      // declared auth method instead of lingering from an earlier state.
+      if (metadata.authMethod === 'client_secret_post' && !record.client_secret_hash) {
+        record.client_secret = b64url(randomBytes(32));
+        record.client_secret_hash = digest(record.client_secret);
+        record.client_secret_expires_at = Math.floor(record.expires_at / 1000);
+      } else if (metadata.authMethod === 'none') {
+        delete record.client_secret;
+        delete record.client_secret_hash;
+        delete record.client_secret_expires_at;
+      }
       return { client: { ...clientMetadata(record), registration_client_uri: record.client_uri } };
     },
 
