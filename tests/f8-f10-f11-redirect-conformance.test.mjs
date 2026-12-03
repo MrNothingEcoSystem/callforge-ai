@@ -197,6 +197,7 @@ describe('M09 review F8/F10/F11 redirect and scope conformance', () => {
           code_verifier: verifier,
           client_id: reg.body.client_id,
           client_secret: reg.body.client_secret,
+          redirect_uri: 'https://app.example.com/cb',
         },
       });
       expect(token.status).toBe(200);

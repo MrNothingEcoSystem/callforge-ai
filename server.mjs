@@ -98,6 +98,22 @@ function clientAddress(req) {
 }
 
 /** RFC 6749 §5.2 wire shape: machine-readable code plus a description. */
+/**
+ * F14: RFC 8414 §2 wants absolute endpoint URLs in discovery. Prefer the
+ * published origin, else reconstruct from the request (honouring the proxy
+ * header) so a proxied deployment still advertises its own scheme.
+ */
+function publicBaseUrl(req) {
+  const configured = process.env.CALLFORGE_PUBLIC_URL;
+  if (configured) {
+    return configured.replace(/\/+$/, '');
+  }
+  const proto = String(req.headers['x-forwarded-proto'] || 'http')
+    .split(',')[0]
+    .trim();
+  return `${proto}://${req.headers.host || 'localhost'}`;
+}
+
 function sendOAuthError(res, err, fallbackStatus = 400) {
   const status = err?.status || fallbackStatus;
   const headers = {
@@ -181,6 +197,8 @@ class CallforgeHttpServer {
   }
 
   async routeRequest(req, res, path, method, query) {
+    // F14: absolute URLs in discovery need the deployment's own origin.
+    const base = publicBaseUrl(req);
     // Health check
     if (path === '/health' && method === 'GET') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -238,9 +256,9 @@ class CallforgeHttpServer {
         JSON.stringify({
           issuer: ISSUER,
           audience: AUDIENCE,
-          authorization_endpoint: '/oauth/authorize',
-          token_endpoint: '/oauth/token',
-          registration_endpoint: '/oauth/register',
+          authorization_endpoint: new URL('/oauth/authorize', base).href,
+          token_endpoint: new URL('/oauth/token', base).href,
+          registration_endpoint: new URL('/oauth/register', base).href,
           scopes_supported: [...ALL_SCOPES],
           code_challenge_methods_supported: ['S256'],
           grant_types_supported: ['authorization_code'],

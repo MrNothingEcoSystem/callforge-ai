@@ -18,6 +18,11 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 export const ISSUER = 'callforge';
 export const AUDIENCE = 'callforge-api';
 const CODE_TTL_MS = 10 * 60 * 1000;
+
+/** F15: registration is on by default; `CALLFORGE_DCR=off` turns it off. */
+function dcrEnabled() {
+  return process.env.CALLFORGE_DCR !== 'off';
+}
 const TOKEN_TTL_SECONDS = 15 * 60;
 
 export const ROLES = {
@@ -224,6 +229,9 @@ function normalizeRedirectUri(raw) {
       return null;
     }
     // Host case and default ports are already collapsed by the parser.
+    // N4: drop userinfo so credentials are not echoed back to the client.
+    url.username = '';
+    url.password = '';
     return url.href;
   }
   // RFC 8252 §7.1: a private-use scheme is reverse-DNS named, carries its
@@ -352,6 +360,13 @@ export function createOAuthServer(options = {}) {
      * survive a restart.
      */
     registerClient(input, { remoteAddress = 'unknown' } = {}) {
+      if (!dcrEnabled()) {
+        return {
+          status: 403,
+          error: 'invalid_request',
+          error_description: 'Dynamic client registration is disabled (CALLFORGE_DCR=off)',
+        };
+      }
       if (!input || typeof input !== 'object') {
         input = {};
       }
@@ -508,6 +523,11 @@ export function createOAuthServer(options = {}) {
       // client registered with `scope` is not forced to repeat it (which used
       // to fall back to `['read']` and trip the registration cap). A space
       // separated string is honoured as well as an array.
+      // N2 (decided decision, not accident): RFC 7591 §2 says an omitted
+      // `scope` means the AS may grant whatever the caller is entitled to, so a
+      // client registered *without* `scope` has no registration cap and the
+      // role scopes alone bound it. A client that registers `scope` gets that
+      // as its cap, and as its default when it omits the parameter.
       let requested;
       if (scope === undefined) {
         requested = client?.scope ? [...client.scope] : ['read'];
@@ -551,6 +571,9 @@ export function createOAuthServer(options = {}) {
       pendingCodes.set(code, {
         tenant_id,
         client_id,
+        // F13: RFC 6749 §4.1.3 makes redirect_uri mandatory at the token
+        // endpoint when it was sent at authorize; bind it to the code.
+        redirect_uri: redirect_uri || null,
         role,
         scope: granted,
         resource: canonicalResource,
@@ -568,6 +591,7 @@ export function createOAuthServer(options = {}) {
       code_verifier,
       client_id = 'callforge-sim',
       client_secret,
+      redirect_uri,
     }) {
       if (grant_type !== 'authorization_code') {
         return { error: 'unsupported_grant_type', error_description: 'Unsupported grant_type' };
@@ -584,6 +608,15 @@ export function createOAuthServer(options = {}) {
       }
       if (record.client_id !== client_id) {
         return { error: 'invalid_grant', error_description: 'Client mismatch' };
+      }
+      // F13: the code, not the request, decides which redirect_uri is legal.
+      if (record.redirect_uri) {
+        if (!redirect_uri) {
+          return { error: 'invalid_grant', error_description: 'redirect_uri required' };
+        }
+        if (!sameRedirectUri(record.redirect_uri, redirect_uri)) {
+          return { error: 'invalid_grant', error_description: 'redirect_uri mismatch' };
+        }
       }
       const client = getClient(record.client_id);
       if (client?.token_endpoint_auth_method === 'client_secret_post') {

@@ -128,7 +128,9 @@ describe('M09 §7B RFC 7591 dynamic client registration', () => {
   it('advertises the registration endpoint and supported client auth methods', async () => {
     const res = await request(port, 'GET', '/.well-known/oauth-authorization-server');
     expect(res.status).toBe(200);
-    expect(res.body.registration_endpoint).toBe('/oauth/register');
+    expect(res.body.registration_endpoint).toBe(`http://127.0.0.1:${port}/oauth/register`);
+    expect(res.body.authorization_endpoint).toBe(`http://127.0.0.1:${port}/oauth/authorize`);
+    expect(res.body.token_endpoint).toBe(`http://127.0.0.1:${port}/oauth/token`);
     expect(res.body.token_endpoint_auth_methods_supported).toEqual(['none', 'client_secret_post']);
     expect(res.body.response_types_supported).toEqual(['code']);
     expect(res.body.client_id_metadata_document_supported).toBe(false);
@@ -212,7 +214,12 @@ describe('M09 §7B RFC 7591 dynamic client registration', () => {
     });
     expect(auth.status).toBe(200);
     const token = await request(port, 'POST', '/oauth/token', {
-      body: { code: auth.body.code, code_verifier: verifier, client_id: clientId },
+      body: {
+        code: auth.body.code,
+        code_verifier: verifier,
+        client_id: clientId,
+        redirect_uri: REDIRECT,
+      },
     });
     expect(token.status).toBe(200);
     expect(token.body.token_type).toBe('Bearer');
@@ -290,7 +297,12 @@ describe('M09 §7B RFC 7591 dynamic client registration', () => {
 
     const bad = await mint();
     const missing = await request(port, 'POST', '/oauth/token', {
-      body: { code: bad.code, code_verifier: bad.verifier, client_id: clientId },
+      body: {
+        code: bad.code,
+        code_verifier: bad.verifier,
+        client_id: clientId,
+        redirect_uri: REDIRECT,
+      },
     });
     expect(missing.status).toBe(401);
     expect(missing.body.error).toBe('invalid_client');
@@ -303,9 +315,118 @@ describe('M09 §7B RFC 7591 dynamic client registration', () => {
         code_verifier: good.verifier,
         client_id: clientId,
         client_secret: secret,
+        redirect_uri: REDIRECT,
       },
     });
     expect(ok.status).toBe(200);
+  });
+
+  it('requires the exact bound redirect_uri at token exchange (F13)', async () => {
+    const reg = await request(port, 'POST', '/oauth/register', {
+      body: { redirect_uris: [REDIRECT], scope: 'read' },
+    });
+    const clientId = reg.body.client_id;
+    const mint = async () => {
+      const verifier = generateCodeVerifier();
+      const auth = await request(port, 'POST', '/oauth/authorize', {
+        body: {
+          tenant_id: tenantA,
+          client_id: clientId,
+          redirect_uri: REDIRECT,
+          role: 'operator',
+          scope: ['read'],
+          code_challenge: pkceS256(verifier),
+        },
+      });
+      return { code: auth.body.code, verifier };
+    };
+
+    const noUri = await mint();
+    const missing = await request(port, 'POST', '/oauth/token', {
+      body: { code: noUri.code, code_verifier: noUri.verifier, client_id: clientId },
+    });
+    expect(missing.status).toBe(400);
+    expect(missing.body.error_description).toBe('redirect_uri required');
+
+    const wrongUri = await mint();
+    const wrong = await request(port, 'POST', '/oauth/token', {
+      body: {
+        code: wrongUri.code,
+        code_verifier: wrongUri.verifier,
+        client_id: clientId,
+        redirect_uri: 'https://evil.example.com/cb',
+      },
+    });
+    expect(wrong.status).toBe(400);
+    expect(wrong.body.error_description).toBe('redirect_uri mismatch');
+
+    // The code survives the failure and still redeems with the bound URI.
+    const ok = await request(port, 'POST', '/oauth/token', {
+      body: {
+        code: wrongUri.code,
+        code_verifier: wrongUri.verifier,
+        client_id: clientId,
+        redirect_uri: REDIRECT,
+      },
+    });
+    expect(ok.status).toBe(200);
+  });
+
+  it('strips userinfo from a stored redirect_uri (N4)', async () => {
+    const withCreds = 'https://user:pass@chatgpt.example.com/connector_platform_oauth_redirect';
+    const reg = await request(port, 'POST', '/oauth/register', {
+      body: { redirect_uris: [withCreds] },
+    });
+    expect(reg.status).toBe(201);
+    expect(reg.body.redirect_uris).toEqual([REDIRECT]);
+
+    const verifier = generateCodeVerifier();
+    const auth = await request(port, 'POST', '/oauth/authorize', {
+      body: {
+        tenant_id: tenantA,
+        client_id: reg.body.client_id,
+        redirect_uri: withCreds,
+        role: 'operator',
+        code_challenge: pkceS256(verifier),
+      },
+    });
+    expect(auth.status).toBe(200);
+  });
+
+  it('caps a no-scope registration at the role scopes, not below (N2 decision)', async () => {
+    const reg = await request(port, 'POST', '/oauth/register', {
+      body: { redirect_uris: ['https://scope.example.com/cb'] },
+    });
+    expect(reg.status).toBe(201);
+    expect(reg.body.scope).toBeUndefined();
+    const auth = await request(port, 'POST', '/oauth/authorize', {
+      body: {
+        tenant_id: tenantA,
+        client_id: reg.body.client_id,
+        redirect_uri: 'https://scope.example.com/cb',
+        role: 'tenant_admin',
+        scope: ['admin'],
+        code_challenge: pkceS256(generateCodeVerifier()),
+      },
+    });
+    expect(auth.status).toBe(200);
+  });
+
+  it('refuses registration while CALLFORGE_DCR=off (F15)', async () => {
+    process.env.CALLFORGE_DCR = 'off';
+    try {
+      const res = await request(port, 'POST', '/oauth/register', {
+        body: { redirect_uris: [REDIRECT] },
+      });
+      expect(res.status).toBe(403);
+      expect(res.body.error_description).toMatch(/disabled/);
+    } finally {
+      delete process.env.CALLFORGE_DCR;
+    }
+    const back = await request(port, 'POST', '/oauth/register', {
+      body: { redirect_uris: [REDIRECT] },
+    });
+    expect(back.status).toBe(201);
   });
 });
 
@@ -390,7 +511,12 @@ describe('M09 §7B review remediation (F1-F4)', () => {
       },
     });
     const token = await request(port, 'POST', '/oauth/token', {
-      body: { code: auth.body.code, code_verifier: verifier, client_id: reg.body.client_id },
+      body: {
+        code: auth.body.code,
+        code_verifier: verifier,
+        client_id: reg.body.client_id,
+        redirect_uri: REDIRECT,
+      },
     });
     expect(token.status).toBe(200);
     expect(token.headers['cache-control']).toBe('no-store');
@@ -555,7 +681,12 @@ describe('M09 §7B platform hardening (F5-F7/F9/F12/F16/F17/F19/F20)', () => {
     });
     const { code, verifier } = await mint(reg.body.client_id);
     const bad = await request(port, 'POST', '/oauth/token', {
-      body: { code, code_verifier: verifier, client_id: reg.body.client_id },
+      body: {
+        code,
+        code_verifier: verifier,
+        client_id: reg.body.client_id,
+        redirect_uri: REDIRECT,
+      },
     });
     expect(bad.status).toBe(401);
     expect(bad.body.error).toBe('invalid_client');
@@ -565,6 +696,7 @@ describe('M09 §7B platform hardening (F5-F7/F9/F12/F16/F17/F19/F20)', () => {
         code_verifier: verifier,
         client_id: reg.body.client_id,
         client_secret: reg.body.client_secret,
+        redirect_uri: REDIRECT,
       },
     });
     expect(retry.status).toBe(200);
