@@ -489,7 +489,7 @@
   a configured origin, userinfo stripped, missing/mismatch/correct URI, code survival, unchanged sim
   path, 403 off / 201 on, no-scope registration reaching `admin`). Verdict ACCEPT, R1/R2 non-blocking
   (`management/M09_F13_F14_F15_N2_N4_REVIEW.md`).
-- CI `verify` PASS run 47225076851 at `6f32368`.
+- CI `verify` PASS run 47225076851 at `6f32368`; ledger tip `e56c428` also PASS (run 47225363136).
 - Heads: `94ba21f` (code), `be5dc9e` (this record is committed on top of the log push). PR #225 draft
   on #224. Remote SHA verified equal to local after each push.
 - Open: F18 only, from the #224 review. Merge order and the IdP pick remain owner-gated.
